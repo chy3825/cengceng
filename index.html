@@ -179,7 +179,12 @@ mark.term:hover{background:var(--hl)}
 .examples button{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:99px;font-size:13px}
 .examples button:hover{border-color:var(--accent);color:var(--accent)}
 .keywarn{margin-top:20px;padding:10px 14px;border-radius:12px;background:#fff6e0;border:1px solid #f1dfae;font-size:13px}
-.keywarn button{color:var(--accent);font-weight:600;text-decoration:underline;padding:0 2px}
+.keywarn button,.fs-hint button{color:var(--accent);font-weight:600;text-decoration:underline;padding:0 2px}
+.fs-hint{margin-top:12px;padding:10px 14px;border-radius:12px;background:#eef4f1;border:1px solid #d6e6df;font-size:13px;color:var(--muted)}
+.load-more{display:block;margin:6px auto 10px;padding:4px 14px;border-radius:99px;border:1px solid var(--line);background:#fff;font-size:12px;color:var(--muted)}
+.load-more:hover{border-color:var(--accent);color:var(--accent)}
+.ws-more{display:block;width:100%;padding:8px;font-size:12px;color:var(--muted);border-radius:8px}
+.ws-more:hover{background:rgba(0,0,0,.045)}
 
 /* ---------- selection popover ---------- */
 #selPop{position:fixed;z-index:1000;display:none;transform:translate(-50%,0);filter:drop-shadow(0 6px 16px rgba(0,0,0,.2));background:var(--ink);border-radius:9px}
@@ -519,24 +524,56 @@ const LEVELS = {
 };
 
 /* ---------------- storage ---------------- */
-const LS_DATA = 'cengceng.data.v1', LS_SET = 'cengceng.settings.v1';
+/* Workspaces live in IndexedDB, one record each (no 5 MB localStorage cap, and only
+   changed workspaces are rewritten). Small UI state stays in localStorage.          */
+const LS_DATA = 'cengceng.data.v1', LS_META = 'cengceng.meta.v2', LS_SET = 'cengceng.settings.v1';
 function readLS(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
-let store = readLS(LS_DATA) || {workspaces:[], currentId:null, sidebarCollapsed:false};
+let store = Object.assign({currentId:null, sidebarCollapsed:false, deletedIds:[]}, readLS(LS_META) || {}, {workspaces:[]});
 let settings = Object.assign({active:'deepseek', providers:{}, level:'normal', temperature:0.7}, readLS(LS_SET) || {});
-let saveTimer;
-function save(){
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(LS_DATA, JSON.stringify(store)); }
-    catch(e){ if (fsState !== 'on') toast('保存失败：' + e.message); }
-    scheduleFolderWrite();
-  }, 300);
+let saveTimer, useLS = false;
+const idbStamp = new Map();                      // workspace id -> updatedAt already in IndexedDB
+let _db;
+function idb(){
+  if (_db) return _db;
+  _db = new Promise((res, rej) => {
+    const r = indexedDB.open('cengceng', 2);
+    r.onupgradeneeded = () => { const db = r.result;
+      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      if (!db.objectStoreNames.contains('ws')) db.createObjectStore('ws', {keyPath:'id'}); };
+    r.onsuccess = () => res(r.result); r.onerror = () => { _db = null; rej(r.error); };
+  });
+  return _db;
+}
+async function wsAll(){ try { const db = await idb(); return await new Promise((res, rej) => { const q = db.transaction('ws').objectStore('ws').getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); } catch { return null; } }
+async function wsPut(list){
+  if (!list.length) return true;
+  try { const db = await idb(); await new Promise((res, rej) => { const tx = db.transaction('ws', 'readwrite'), st = tx.objectStore('ws'); list.forEach(w => st.put(w)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); return true; }
+  catch(e){ if (fsState !== 'on') toast('保存失败：' + (e.message || e)); return false; }
+}
+async function wsDel(id){ try { const db = await idb(); await new Promise(res => { const tx = db.transaction('ws', 'readwrite'); tx.objectStore('ws').delete(id); tx.oncomplete = res; tx.onerror = res; }); } catch {} }
+async function kvGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch { return null; } }
+async function kvSet(k, v){ try { const db = await idb(); await new Promise(res => { const tx = db.transaction('kv', 'readwrite'); const st = tx.objectStore('kv'); v === undefined ? st.delete(k) : st.put(v, k); tx.oncomplete = res; tx.onerror = res; }); } catch {} }
+
+function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300); }
+async function flushSave(){
+  const {workspaces, ...meta} = store;
+  try { localStorage.setItem(LS_META, JSON.stringify(meta)); } catch {}
+  if (useLS){
+    try { localStorage.setItem(LS_DATA, JSON.stringify(store)); } catch(e){ if (fsState !== 'on') toast('保存失败：浏览器空间不够了，建议连接本地文件夹或导出备份'); }
+  } else {
+    const dirty = workspaces.filter(w => w.id === store.currentId || idbStamp.get(w.id) !== w.updatedAt);
+    if (await wsPut(dirty)) dirty.forEach(w => idbStamp.set(w.id, w.updatedAt));
+    const live = new Set(workspaces.map(w => w.id));
+    for (const id of [...idbStamp.keys()]) if (!live.has(id)){ await wsDel(id); idbStamp.delete(id); }
+  }
+  scheduleFolderWrite();
 }
 function saveSettings(){ try { localStorage.setItem(LS_SET, JSON.stringify(settings)); } catch {} }
-// clean up streaming flags left by a closed tab
-store.workspaces.forEach(w => Object.values(w.threads).forEach(t => t.messages.forEach(m => {
-  if (m.streaming){ m.streaming = false; if (!m.content) { m.content = '*（上次没有生成完）*'; } }
-})));
+function cleanStreaming(list){
+  list.forEach(w => Object.values(w.threads || {}).forEach(t => t.messages.forEach(m => {
+    if (m.streaming){ m.streaming = false; if (!m.content) m.content = '*（上次没有生成完）*'; }
+  })));
+}
 
 /* ---------------- model ---------------- */
 function newThread(parentId, extra={}){ return Object.assign({id:uid(), parentId, messages:[], children:[], activeChildId:null, collapsed:false, createdAt:Date.now()}, extra); }
@@ -656,6 +693,7 @@ function renderStage(opts = {}){
   L.forEach((ids, i) => fillPanel(panels[i], i, ids));
   if (fresh.length){ void stage.offsetWidth; fresh.forEach(p => p.classList.remove('notrans')); }
   layout();
+  if (opts.instant){ const rc = cardCache.get(w.rootId), sc = rc && scrollerOf(rc); if (sc) requestAnimationFrame(() => { sc.scrollTop = sc.scrollHeight; }); }
   renderCrumbs(); renderWsList();
 }
 
@@ -729,6 +767,7 @@ function layoutDeck(p){
     c.style.opacity = k > 3 ? 0 : 1;
     c.style.pointerEvents = k > 3 ? 'none' : '';
     c.classList.toggle('peek', d !== 0);
+    if (k <= 1) ensureCard(c);
   });
 }
 function switchDeck(layer, delta){
@@ -812,7 +851,8 @@ function cardEl(t){
   });
   el.querySelector('.send').addEventListener('click', () => { const c = running.get(t.id); c ? c.abort() : send(t.id); });
   cardCache.set(t.id, el);
-  renderMsgs(t); updateComposer(t);
+  if (isChild) el.dataset.lazy = '1'; else renderMsgs(t);   // child cards render when they come into view
+  updateComposer(t);
   return el;
 }
 function srcHtml(t){
@@ -845,19 +885,48 @@ function askDelete(tid){
   if (p.activeChildId === tid) p.activeChildId = p.children[p.children.length - 1] || null;
   p.messages.forEach(m => { if (m.marks) m.marks = m.marks.filter(k => k.childId !== tid); });
   kill(tid);
+  w.updatedAt = Date.now();
   renderMsgs(p); updateCardMeta(p);
   renderStage(); save();
 }
 function countDesc(w, t){ return t.children.reduce((s, c) => s + 1 + countDesc(w, w.threads[c]), 0); }
 
 /* ---------------- messages ---------------- */
+const PAGE = 40, shownCount = new Map();       // thread id -> how many recent messages are rendered
 function renderMsgs(t){
   const el = cardCache.get(t.id); if (!el) return;
+  el.dataset.lazy = '';
   const box = el.querySelector('.msgs'); box.innerHTML = '';
   const vis = t.messages.filter(m => !m.hidden);
   if (!t.parentId && !vis.length){ box.appendChild(welcomeEl(t)); return; }
-  vis.forEach(m => box.appendChild(msgEl(t, m)));
+  const n = Math.min(vis.length, shownCount.get(t.id) || PAGE);
+  if (vis.length > n){
+    const more = document.createElement('button');
+    more.className = 'load-more'; more.dataset.tid = t.id;
+    more.textContent = `↑ 加载更早的 ${Math.min(PAGE, vis.length - n)} 条（共 ${vis.length} 条）`;
+    more.onclick = () => loadEarlier(t);
+    box.appendChild(more);
+  }
+  vis.slice(vis.length - n).forEach(m => box.appendChild(msgEl(t, m)));
 }
+function loadEarlier(t){
+  const el = cardCache.get(t.id); if (!el) return;
+  const sc = scrollerOf(el), h0 = sc.scrollHeight, top0 = sc.scrollTop;
+  shownCount.set(t.id, (shownCount.get(t.id) || PAGE) + PAGE);
+  renderMsgs(t);
+  sc.scrollTop = top0 + (sc.scrollHeight - h0);          // keep the reader's place
+}
+function ensureCard(el){
+  if (el.dataset.lazy !== '1') return;
+  const t = ws()?.threads[el.dataset.tid]; if (t) renderMsgs(t);
+}
+let lazyBusy = false;
+stage.addEventListener('scroll', e => {
+  const sc = e.target; if (!(sc instanceof Element) || sc.scrollTop > 80 || lazyBusy) return;
+  const btn = sc.querySelector('.load-more'); if (!btn || scrollerOf(btn.closest('.card')) !== sc) return;
+  const t = ws()?.threads[btn.dataset.tid]; if (!t) return;
+  lazyBusy = true; requestAnimationFrame(() => { loadEarlier(t); lazyBusy = false; });
+}, true);
 function msgEl(t, m){
   const d = document.createElement('div');
   d.className = 'msg ' + m.role; d.dataset.mid = m.id;
@@ -916,6 +985,7 @@ function welcomeEl(){
     <p>先问一个问题。回答里遇到看不懂的词，<b>选中它（手机上长按），点「解析」</b>，右边会展开新的一层专门讲这个词；讲解里还有不懂的，就继续选、继续往右剥。</p>
     <div class="how"><div><b>① 提问</b>在主线里问你的大问题</div><div><b>② 选词解析</b>不懂的词选中 → 解析</div><div><b>③ 层层深入</b>点左右两侧的层来回切换</div></div>
     <div class="examples"></div>
+    ${FS_OK && fsState !== 'on' ? `<div class="fs-hint">💾 想把学习记录存在电脑上？<button data-act="folder">选择保存文件夹</button>${location.protocol === 'file:' ? '，选下载包里自带的「学习记录」文件夹就行。' : '。'}</div>` : ''}
     ${needKey ? `<div class="keywarn">还没有填写 ${esc(P.name)} 的 API Key。<button data-act="settings">去设置</button>，或者 <button data-act="demo">先用演示模式体验</button>。</div>` : ''}`;
   ['量子力学到底是什么？', '用通俗的话讲讲区块链的原理', '神经网络是怎么"学习"的？', '通货膨胀为什么会发生？'].forEach(q => {
     const b = document.createElement('button'); b.textContent = q;
@@ -924,6 +994,7 @@ function welcomeEl(){
   });
   d.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
     if (b.dataset.act === 'settings') openSettings();
+    else if (b.dataset.act === 'folder') pickFolder();
     else { settings.active = 'demo'; saveSettings(); updateBadge(); renderMsgs(ws().threads[ws().rootId]); toast('已切换到演示模式'); }
   });
   return d;
@@ -1404,9 +1475,13 @@ function fmtTime(ts){
   if (d.toDateString() === n.toDateString()) return d.toTimeString().slice(0, 5);
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
+let wsListLimit = 60;
 function renderWsList(){
   const box = $('#wsList'); box.innerHTML = '';
-  [...store.workspaces].sort((a, b) => b.updatedAt - a.updatedAt).forEach(w => {
+  const list = [...store.workspaces].sort((a, b) => b.updatedAt - a.updatedAt);
+  const curIdx = list.findIndex(w => w.id === store.currentId);
+  if (curIdx >= wsListLimit) wsListLimit = curIdx + 1;
+  list.slice(0, wsListLimit).forEach(w => {
     const n = Object.keys(w.threads).length - 1;
     const it = document.createElement('div');
     it.className = 'ws-item' + (w.id === store.currentId ? ' on' : '');
@@ -1416,6 +1491,12 @@ function renderWsList(){
     it.querySelector('.del').onclick = e => { e.stopPropagation(); deleteWs(w.id); };
     box.appendChild(it);
   });
+  if (list.length > wsListLimit){
+    const more = document.createElement('button'); more.className = 'ws-more';
+    more.textContent = `显示更多（还有 ${list.length - wsListLimit} 个）`;
+    more.onclick = () => { wsListLimit += 60; renderWsList(); };
+    box.appendChild(more);
+  }
 }
 function switchWs(id){
   if (isPhone()) app.classList.add('sb-collapsed');
@@ -1783,14 +1864,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && mapOverlay
 
 /* ---------------- 本地文件夹存储（File System Access API，电脑版 Chrome / Edge） ---------------- */
 const FS_OK = typeof window.showDirectoryPicker === 'function';
-const DATA_FILE = 'cengceng-data.json', NOTES_DIR = '学习笔记';
+const DATA_FILE = 'cengceng-data.json', INDEX_FILE = 'cengceng-index.json', DATA_DIR = 'data', NOTES_DIR = '学习笔记', RECORDS_DIR = '学习记录';
+const fsStamp = new Map();                      // workspace id -> updatedAt already in the folder
+let fsDataIds = new Set(), fsLegacy = false;
 let dirHandle = null, fsState = 'off';          // off | need-permission | on
 let fsTimer = null, fsWriting = false, fsAgain = false;
 const notesStamp = new Map();                   // workspace id -> updatedAt already written
 
-function idb(){ return new Promise((res, rej) => { const r = indexedDB.open('cengceng', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-async function kvGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch { return null; } }
-async function kvSet(k, v){ try { const db = await idb(); await new Promise(res => { const tx = db.transaction('kv', 'readwrite'); const st = tx.objectStore('kv'); v === undefined ? st.delete(k) : st.put(v, k); tx.oncomplete = res; tx.onerror = res; }); } catch {} }
 
 async function writeText(dir, name, text){
   const fh = await dir.getFileHandle(name, {create:true});
@@ -1825,19 +1905,33 @@ function mergeData(remote){
   return changed;
 }
 async function useFolder(h, fresh){
-  dirHandle = h;
-  const remote = await readJSON(h, DATA_FILE);
-  const data = remote && (remote.data || remote);
-  const changed = mergeData(data);
-  fsState = 'on'; notesStamp.clear();
-  if (data && data.noteFiles) fsNoteFiles = data.noteFiles;
-  if (changed){
-    try { localStorage.setItem(LS_DATA, JSON.stringify(store)); } catch {}
-    resetStage(); renderStage({instant:true});
+  dirHandle = h; fsStamp.clear(); notesStamp.clear(); fsDataIds = new Set(); fsNoteFiles = {};
+  let changed = false, count = 0;
+  const idx = await readJSON(h, INDEX_FILE);
+  if (idx && Array.isArray(idx.workspaces)){
+    // read the small index first, then only the workspaces that are newer than ours
+    const dead = new Set([...(store.deletedIds || []), ...(idx.deletedIds || [])]);
+    const dd = await h.getDirectoryHandle(DATA_DIR, {create:true});
+    const adopted = [];
+    for (const e of idx.workspaces){
+      if (!e || !e.id || dead.has(e.id)) continue;
+      const local = store.workspaces.find(w => w.id === e.id);
+      if (local && (local.updatedAt || 0) >= (e.updatedAt || 0)){ if (local.updatedAt === e.updatedAt) fsStamp.set(e.id, e.updatedAt); continue; }
+      const w = await readJSON(dd, e.id + '.json');
+      if (w && w.threads){ cleanStreaming([w]); adopted.push(w); fsStamp.set(w.id, w.updatedAt); }
+    }
+    count = idx.workspaces.length;
+    changed = mergeData({workspaces:adopted, deletedIds:idx.deletedIds || []});
+    fsNoteFiles = idx.noteFiles || {}; fsDataIds = new Set(idx.workspaces.map(e => e.id));
+  } else {
+    const legacy = await readJSON(h, DATA_FILE), data = legacy && (legacy.data || legacy);
+    if (data){ cleanStreaming(data.workspaces || []); changed = mergeData(data); count = data.workspaces?.length || 0; fsNoteFiles = data.noteFiles || {}; fsLegacy = true; }
   }
+  fsState = 'on';
+  if (changed){ save(); resetStage(); renderStage({instant:true}); }
   updateFsUI();
   await writeFolderNow();
-  if (fresh) toast(data ? `已连接「${h.name}」，读取并合并了 ${data.workspaces?.length || 0} 个工作区` : `已连接「${h.name}」，之后会自动保存到这里`);
+  if (fresh) toast(count ? `已连接「${h.name}」，读取并合并了 ${count} 个工作区` : `已连接「${h.name}」，之后会自动保存到这里`);
 }
 let fsNoteFiles = {};                            // workspace id -> markdown file name
 async function writeFolderNow(){
@@ -1845,11 +1939,21 @@ async function writeFolderNow(){
   if (fsWriting){ fsAgain = true; return; }
   fsWriting = true;
   try {
+    const live = store.workspaces.filter(w => w.threads[w.rootId]?.messages.length);
+    // data: one JSON file per workspace, only rewritten when it changed
+    const dd = await dirHandle.getDirectoryHandle(DATA_DIR, {create:true});
+    for (const w of live){
+      if (w.id !== store.currentId && fsStamp.get(w.id) === w.updatedAt) continue;
+      await writeText(dd, w.id + '.json', JSON.stringify(w));
+      fsStamp.set(w.id, w.updatedAt);
+    }
+    const liveIds = new Set(live.map(w => w.id));
+    for (const id of fsDataIds) if (!liveIds.has(id)){ try { await dd.removeEntry(id + '.json'); } catch {} }
+    fsDataIds = liveIds;
     // notes: one Markdown file per workspace that has content
     const nd = await dirHandle.getDirectoryHandle(NOTES_DIR, {create:true});
     const keep = {};
-    for (const w of store.workspaces){
-      if (!w.threads[w.rootId]?.messages.length) continue;
+    for (const w of live){
       const name = `${safeName(w.title)}-${w.id.slice(0, 4)}.md`;
       keep[w.id] = name;
       if (fsNoteFiles[w.id] === name && notesStamp.get(w.id) === w.updatedAt) continue;
@@ -1860,8 +1964,10 @@ async function writeFolderNow(){
       if (keep[id] !== name){ try { await nd.removeEntry(name); } catch {} }
     }
     fsNoteFiles = keep;
-    await writeText(dirHandle, DATA_FILE, JSON.stringify({app:'cengceng', version:1, savedAt:new Date().toISOString(),
-      data:{workspaces:store.workspaces, deletedIds:store.deletedIds || [], noteFiles:fsNoteFiles}}));
+    await writeText(dirHandle, INDEX_FILE, JSON.stringify({app:'cengceng', version:2, savedAt:new Date().toISOString(),
+      deletedIds:store.deletedIds || [], noteFiles:fsNoteFiles,
+      workspaces:live.map(w => ({id:w.id, title:w.title, updatedAt:w.updatedAt}))}, null, 1));
+    if (fsLegacy){ try { await dirHandle.removeEntry(DATA_FILE); } catch {} fsLegacy = false; }
   } catch(e){
     if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')){ fsState = 'need-permission'; updateFsUI(); }
     else { console.warn('folder save failed', e); toast('保存到本地文件夹失败：' + (e.message || e)); }
@@ -1877,10 +1983,18 @@ function scheduleFolderWrite(){
 async function pickFolder(){
   if (!FS_OK){ toast('当前浏览器不支持，请用电脑上的 Chrome 或 Edge'); return; }
   try {
-    const h = await window.showDirectoryPicker({id:'cengceng', mode:'readwrite'});
+    const h = await preferRecordsDir(await window.showDirectoryPicker({id:'cengceng', mode:'readwrite'}));
     await kvSet('dir', h);
     await useFolder(h, true);
   } catch(e){ if (e.name !== 'AbortError') toast('无法使用这个文件夹：' + (e.message || e)); }
+}
+/* if the user picked the app folder itself, save into its 学习记录 sub-folder */
+async function preferRecordsDir(h){
+  if (h.name === RECORDS_DIR) return h;
+  let isApp = false;
+  for (const n of ['index.html', '层层学习助理.html']){ try { await h.getFileHandle(n); isApp = true; break; } catch {} }
+  if (!isApp){ try { await h.getDirectoryHandle(RECORDS_DIR); isApp = true; } catch {} }
+  return isApp ? await h.getDirectoryHandle(RECORDS_DIR, {create:true}) : h;
 }
 async function reconnectFolder(){
   if (!dirHandle) return pickFolder();
@@ -1913,8 +2027,9 @@ function updateFsUI(){
   $('#fsOff').style.display = fsState === 'off' ? 'none' : '';
   $('#fsRowHint').textContent = !FS_OK
     ? '需要电脑上的 Chrome 或 Edge。现在学习记录保存在浏览器里，可以用下方「导出」备份。'
-    : fsState === 'on' ? `对话会自动保存到这个文件夹：${DATA_FILE}（完整数据）和「${NOTES_DIR}」里每个工作区的 Markdown 笔记。换电脑或浏览器时选同一个文件夹即可接着用。API Key 不会写进文件夹。`
-    : '选一个文件夹（比如在「层层」文件夹里新建一个「学习记录」），之后的对话会自动保存进去，并为每个工作区生成 Markdown 笔记。';
+    : fsState === 'on' ? `对话会自动保存到这个文件夹（完整数据在 data 里，「${NOTES_DIR}」里是每个工作区的 Markdown 笔记）。换电脑或浏览器时选同一个文件夹即可接着用。API Key 不会写进文件夹。`
+    : '选择下载包里自带的「学习记录」文件夹（选整个「层层」文件夹也行，会自动存进「学习记录」），之后的对话会自动保存进去，并为每个工作区生成 Markdown 笔记。';
+  document.querySelectorAll('.fs-hint').forEach(e => e.style.display = (!FS_OK || fsState === 'on') ? 'none' : '');
   $('#dataRowText').textContent = fsState === 'on' ? '浏览器里也保留一份缓存' : '学习记录保存在这个浏览器里';
 }
 $('#fsPick').onclick = () => fsState === 'need-permission' ? reconnectFolder() : pickFolder();
@@ -1939,11 +2054,30 @@ new ResizeObserver(() => { layout(); hidePop(); }).observe(stage);
 addEventListener('resize', () => { if (refPop.classList.contains('show')) placeRefs(); });
 
 /* ---------------- boot ---------------- */
-if (!ws()){ if (store.workspaces.length) store.currentId = store.workspaces[0].id; else newWorkspace(); }
-app.classList.toggle('sb-collapsed', !!store.sidebarCollapsed || innerWidth < 700);
-updateBadge();
-renderStage({instant:true});
-initFolder();
+async function boot(){
+  let list = await wsAll();
+  const old = readLS(LS_DATA);
+  if (list === null){                                   // no IndexedDB: fall back to localStorage
+    useLS = true; list = old?.workspaces || [];
+    if (old && !store.currentId) store.currentId = old.currentId;
+  } else {
+    list.forEach(w => idbStamp.set(w.id, w.updatedAt));
+    if (old && Array.isArray(old.workspaces) && old.workspaces.length){   // one-time move out of localStorage
+      const have = new Set(list.map(w => w.id)), moved = old.workspaces.filter(w => !have.has(w.id));
+      if (await wsPut(moved)){ moved.forEach(w => idbStamp.set(w.id, w.updatedAt)); list.push(...moved); try { localStorage.removeItem(LS_DATA); } catch {} }
+      if (!store.currentId) store.currentId = old.currentId;
+      if (readLS(LS_META) === null) store.sidebarCollapsed = !!old.sidebarCollapsed;
+    }
+  }
+  cleanStreaming(list);
+  store.workspaces = list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (!ws()){ if (store.workspaces.length) store.currentId = store.workspaces[0].id; else newWorkspace(); }
+  app.classList.toggle('sb-collapsed', !!store.sidebarCollapsed || innerWidth < 700);
+  updateBadge();
+  renderStage({instant:true});
+  initFolder();
+}
+boot();
 </script>
 </body>
 </html>
