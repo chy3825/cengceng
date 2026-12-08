@@ -1,0 +1,5 @@
+.DS_Store
+Thumbs.db
+*.log
+# 导出的学习记录不要提交
+层层学习记录-*.json

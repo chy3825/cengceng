@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>层层 · 学习助理</title>
+<!-- 本地库（和本文件放在同一个文件夹的 lib 目录里）；如果缺失，会自动改用网络 CDN -->
+<link rel="stylesheet" href="lib/katex/katex.min.css">
+<script src="lib/marked.min.js"></script>
+<script src="lib/purify.min.js"></script>
+<script src="lib/katex/katex.min.js"></script>
+<script>
+  if (!window.marked) document.write('<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"><\/script>');
+  if (!window.DOMPurify) document.write('<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"><\/script>');
+  if (!window.katex) document.write('<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"><\/script>');
+</script>
+<style>
+:root{
+  --bg:#f2f0eb; --side:#e9e6df; --panel:#fffdf9; --ink:#1e2226; --muted:#6c7077; --faint:#9a9da3;
+  --line:#e3dfd6; --accent:#2d6a5a; --accent-2:#3f8a76; --accent-soft:#e2eee9; --hl:#ffe08a; --danger:#b5452f;
+  --ease:cubic-bezier(.22,.9,.25,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.75;overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+#app{display:flex;height:100vh}
+
+/* ---------- sidebar ---------- */
+#sidebar{width:264px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px 10px;transition:margin-left .4s var(--ease);z-index:5}
+#app.sb-collapsed #sidebar{margin-left:-264px}
+.sb-head{display:flex;align-items:center;justify-content:space-between;padding:0 6px 12px}
+.logo{font-weight:700;font-size:18px;letter-spacing:.5px;display:flex;align-items:center;gap:8px}
+.logo .glyph{width:26px;height:26px;border-radius:8px;background:var(--accent);position:relative;overflow:hidden}
+.logo .glyph::before,.logo .glyph::after{content:"";position:absolute;top:5px;bottom:5px;border-radius:3px;background:#fff}
+.logo .glyph::before{left:5px;width:6px;opacity:.55}
+.logo .glyph::after{left:13px;width:8px}
+.icon-btn{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--muted);font-size:16px}
+.icon-btn:hover{background:rgba(0,0,0,.06);color:var(--ink)}
+#newBtn{display:flex;align-items:center;gap:8px;width:100%;padding:9px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-weight:600;margin-bottom:12px}
+#newBtn:hover{border-color:var(--accent);color:var(--accent)}
+.sb-label{font-size:12px;color:var(--faint);padding:4px 10px}
+#wsList{flex:1;overflow-y:auto;margin:0 -4px;padding:0 4px}
+.ws-item{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:10px;cursor:pointer;position:relative}
+.ws-item:hover{background:rgba(0,0,0,.045)}
+.ws-item.on{background:var(--panel);box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.ws-item .t{flex:1;min-width:0}
+.ws-item .t1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.ws-item .t2{font-size:12px;color:var(--faint)}
+.ws-item .del{opacity:0;width:24px;height:24px;border-radius:6px;color:var(--faint)}
+.ws-item:hover .del{opacity:1}
+.ws-item .del:hover{background:rgba(181,69,47,.1);color:var(--danger)}
+.sb-foot{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+#settingsBtn{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border-radius:10px;text-align:left}
+#settingsBtn:hover{background:rgba(0,0,0,.05)}
+#modelBadge{display:block;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- main / top ---------- */
+#main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+#topbar{height:54px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px}
+#sbOpen{display:none}
+#app.sb-collapsed #sbOpen{display:grid}
+#crumbs{display:flex;align-items:center;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+#crumbs::-webkit-scrollbar{display:none}
+.crumb{padding:4px 10px;border-radius:99px;font-size:13px;color:var(--muted);white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;transition:background .25s,color .25s}
+.crumb:hover{background:rgba(0,0,0,.05);color:var(--ink)}
+.crumb.on{background:var(--ink);color:#fff}
+.crumb-sep{color:var(--faint);font-size:12px}
+.nav-btns{display:flex;gap:2px}
+.hint{font-size:12px;color:var(--faint);white-space:nowrap}
+
+/* ---------- stage & panels ---------- */
+#stage{flex:1;position:relative;overflow:hidden}
+.panel{position:absolute;top:6px;left:0;height:calc(100% - 22px);background:var(--panel);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;transform-origin:0 50%;
+  transition:transform .6s var(--ease),opacity .5s ease,box-shadow .5s ease,filter .5s ease;box-shadow:0 6px 24px -12px rgba(30,40,35,.25);will-change:transform}
+.panel.notrans{transition:none!important}
+.panel.focused{box-shadow:0 28px 70px -24px rgba(25,45,38,.38),0 2px 8px rgba(0,0,0,.05)}
+.panel:not(.focused){filter:saturate(.55) brightness(.985)}
+.veil{position:absolute;inset:0;border-radius:inherit;background:rgba(242,240,235,var(--veil,.42));display:none;cursor:pointer;z-index:20;transition:background .25s}
+.panel:not(.focused) .veil{display:block}
+.veil:hover{background:rgba(242,240,235,.12)}
+.veil span{position:absolute;top:12px;padding:3px 10px;border-radius:99px;background:var(--ink);color:#fff;font-size:12px;opacity:0;transition:opacity .2s}
+.veil:hover span{opacity:.9}
+.panel.left .veil span{left:12px}
+.panel.right .veil span{left:12px}
+.panel-head{height:48px;flex:none;display:flex;align-items:center;gap:10px;padding:0 22px;border-bottom:1px solid var(--line)}
+.layer-tag{font-size:12px;padding:1px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-weight:600;white-space:nowrap}
+.panel-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.panel-count{margin-left:auto;font-size:12px;color:var(--faint);white-space:nowrap}
+.panel-body{flex:1;overflow-y:auto;position:relative;scroll-behavior:auto}
+.panel-body::-webkit-scrollbar{width:8px}
+.panel-body::-webkit-scrollbar-thumb{background:rgba(0,0,0,.12);border-radius:8px}
+
+/* ---------- cards ---------- */
+.card.root{min-height:100%;display:flex;flex-direction:column}
+.card.root .card-body{flex:1;display:flex;flex-direction:column}
+.card.root .msgs{flex:1;padding:18px 30px 8px}
+.card.child{margin:12px 14px;border:1px solid var(--line);border-radius:14px;background:#fff;transition:border-color .3s,box-shadow .3s}
+.card.child.active{border-color:rgba(45,106,90,.55);box-shadow:0 0 0 3px rgba(45,106,90,.07)}
+.card.child:first-child{margin-top:14px}
+.card.child:last-child{margin-bottom:24px}
+.card-head{display:flex;align-items:center;gap:6px;padding:8px 10px 8px 8px;position:sticky;top:0;background:#fff;border-radius:14px 14px 0 0;z-index:3}
+.card.collapsed .card-head{border-radius:14px}
+.chev{width:26px;height:26px;border-radius:7px;color:var(--muted);transition:transform .3s var(--ease)}
+.chev:hover{background:rgba(0,0,0,.05)}
+.card.collapsed .chev{transform:rotate(-90deg)}
+.card-term{font-weight:650;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-meta{font-size:12px;color:var(--faint);white-space:nowrap}
+.card-meta .busy{color:var(--accent)}
+.card-del{width:26px;height:26px;border-radius:7px;color:var(--faint);font-size:16px}
+.card-del:hover{background:rgba(181,69,47,.1);color:var(--danger)}
+.card-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows .35s var(--ease)}
+.card.child .card-body{display:block}
+.card.collapsed .card-body{display:none}
+.card-src{margin:0 16px 4px 18px;padding:6px 12px;border-left:3px solid var(--line);color:var(--muted);font-size:13px;line-height:1.6}
+.card-src b{color:var(--ink);background:linear-gradient(transparent 58%,var(--hl) 58%)}
+.card-src .src-label{font-size:11px;color:var(--faint);margin-right:6px}
+.card.child .msgs{padding:4px 18px 4px}
+.card.flash{animation:flash 1.4s ease}
+@keyframes flash{0%,100%{box-shadow:0 0 0 0 rgba(45,106,90,0)}25%{box-shadow:0 0 0 6px rgba(45,106,90,.22)}}
+
+/* ---------- messages ---------- */
+.msg{margin:14px 0}
+.msg.user{display:flex;justify-content:flex-end}
+.msg.user .md{background:#ecefe9;border-radius:14px 14px 4px 14px;padding:8px 14px;max-width:82%;white-space:normal;word-break:break-word}
+.msg.error .md{color:var(--danger)}
+.md{word-break:break-word}
+.md>:first-child{margin-top:0}
+.md>:last-child{margin-bottom:0}
+.md p{margin:.55em 0}
+.md h1,.md h2,.md h3,.md h4{line-height:1.4;margin:1.1em 0 .4em}
+.md h1{font-size:1.3em}.md h2{font-size:1.17em}.md h3{font-size:1.05em}.md h4{font-size:1em}
+.md ul,.md ol{padding-left:1.4em;margin:.5em 0}
+.md li{margin:.2em 0}
+.md blockquote{margin:.7em 0;padding:.2em 1em;border-left:3px solid var(--accent-soft);color:var(--muted)}
+.md code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;background:#f1efe9;padding:.1em .35em;border-radius:5px}
+.md pre{background:#f6f4ef;border:1px solid var(--line);padding:10px 14px;border-radius:10px;overflow-x:auto}
+.md pre code{background:none;padding:0}
+.md table{border-collapse:collapse;margin:.7em 0;font-size:.94em;display:block;overflow-x:auto}
+.md th,.md td{border:1px solid var(--line);padding:5px 10px}
+.md th{background:#f6f4ef}
+.md hr{border:none;border-top:1px solid var(--line);margin:1.2em 0}
+.md .katex-display{margin:.7em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+.md a{color:var(--accent)}
+mark.term{color:inherit;background:linear-gradient(transparent 60%,var(--hl) 60%);border-bottom:1.5px dashed var(--accent);cursor:pointer;padding:0 1px;transition:background .2s}
+mark.term:hover{background:var(--hl)}
+.panel:not(.focused) mark.term{cursor:inherit}
+.think{margin:0 0 8px;font-size:13px;color:var(--muted)}
+.think summary{cursor:pointer;color:var(--faint);user-select:none}
+.think-body{white-space:pre-wrap;border-left:2px solid var(--line);padding:4px 0 4px 12px;margin-top:4px;max-height:260px;overflow-y:auto}
+.dots{display:inline-flex;gap:4px;padding:8px 0}
+.dots i{width:6px;height:6px;border-radius:50%;background:var(--accent-2);animation:dot 1.2s infinite ease-in-out}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+
+/* ---------- composer ---------- */
+.composer{position:sticky;bottom:0;padding:10px 14px 14px;background:linear-gradient(rgba(255,253,249,0),var(--panel) 34%);z-index:2}
+.card.child .composer{background:linear-gradient(rgba(255,255,255,0),#fff 34%);padding:6px 12px 12px;border-radius:0 0 14px 14px}
+.card.root .composer{padding:10px 26px 18px}
+.cbox{display:flex;align-items:flex-end;gap:8px;border:1px solid var(--line);background:#fff;border-radius:14px;padding:8px 8px 8px 14px;transition:border-color .2s,box-shadow .2s}
+.cbox:focus-within{border-color:var(--accent-2);box-shadow:0 0 0 3px rgba(45,106,90,.08)}
+.cbox textarea{flex:1;border:none;outline:none;resize:none;font:inherit;line-height:1.6;max-height:200px;background:transparent;padding:3px 0;color:var(--ink)}
+.send{flex:none;height:32px;padding:0 14px;border-radius:9px;background:var(--accent);color:#fff;font-size:14px;font-weight:600}
+.send:hover{background:var(--accent-2)}
+.send.stop{background:var(--ink)}
+.card.child .send{height:28px;padding:0 11px;font-size:13px}
+
+/* ---------- welcome ---------- */
+.welcome{max-width:620px;margin:8vh auto 0;text-align:left}
+.welcome h1{font-size:28px;margin:0 0 8px;letter-spacing:.5px}
+.welcome p{color:var(--muted);margin:0 0 20px}
+.welcome .how{display:flex;gap:10px;margin:0 0 22px;flex-wrap:wrap}
+.welcome .how div{flex:1;min-width:150px;background:#f7f5f0;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--muted)}
+.welcome .how b{display:block;color:var(--ink);font-size:14px}
+.examples{display:flex;flex-wrap:wrap;gap:8px}
+.examples button{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:99px;font-size:13px}
+.examples button:hover{border-color:var(--accent);color:var(--accent)}
+.keywarn{margin-top:20px;padding:10px 14px;border-radius:12px;background:#fff6e0;border:1px solid #f1dfae;font-size:13px}
+.keywarn button{color:var(--accent);font-weight:600;text-decoration:underline;padding:0 2px}
+
+/* ---------- selection popover ---------- */
+#selPop{position:fixed;z-index:1000;display:none;transform:translate(-50%,0);filter:drop-shadow(0 6px 16px rgba(0,0,0,.2));background:var(--ink);border-radius:9px}
+#selPop.show{display:flex;animation:pop .18s var(--ease)}
+#selPop button+button{border-left:1px solid rgba(255,255,255,.18);border-radius:0 9px 9px 0}
+#selPop button:first-child:not(:last-child){border-radius:9px 0 0 9px}
+#selPop button.on{background:#000}
+@keyframes pop{from{opacity:0;transform:translate(-50%,4px)}}
+#selPop button{background:var(--ink);color:#fff;padding:6px 12px;border-radius:9px;font-size:13px;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:6px}
+#selPop button:hover{background:#000}
+#selPop::after{content:"";position:absolute;left:50%;top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:var(--ink)}
+#selPop.below::after{top:auto;bottom:100%;border-top-color:transparent;border-bottom-color:var(--ink)}
+
+/* ---------- dialog ---------- */
+dialog{border:none;border-radius:18px;padding:0;width:min(520px,92vw);box-shadow:0 30px 80px rgba(0,0,0,.25);color:var(--ink)}
+dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
+.dlg{padding:22px 24px}
+.dlg h2{margin:0 0 14px;font-size:18px}
+.dlg label{display:block;margin:0 0 12px;font-size:13px;color:var(--muted)}
+.dlg input,.dlg select{display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;font:inherit;font-size:14px;color:var(--ink);background:#fff}
+.dlg input:focus,.dlg select:focus{outline:none;border-color:var(--accent-2)}
+.dlg small{display:block;color:var(--faint);font-size:12px;margin-top:4px;line-height:1.5}
+.dlg .row{display:flex;gap:10px}.dlg .row>label{flex:1}
+.dlg input[type=range]{padding:0;border:none}
+.dlg-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:14px}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.primary:hover{background:var(--accent-2)}
+#sTestOut{font-size:13px;margin-top:10px;min-height:1em;white-space:pre-wrap}
+#sTestOut.ok{color:var(--accent)}#sTestOut.bad{color:var(--danger)}
+
+/* ---------- vertical deck (cards inside a layer) ---------- */
+.panel-body.deck{overflow:hidden}
+.deck .card.child{position:absolute;left:14px;right:14px;top:0;margin:0!important;display:flex;flex-direction:column;transform-origin:50% 0;
+  transition:transform .55s var(--ease),height .55s var(--ease),opacity .4s ease,box-shadow .35s,border-color .35s,background .35s}
+.deck .card.child.notrans{transition:none}
+.deck .card.child .card-head{position:relative;flex:none;height:48px;padding:0 10px 0 16px}
+.deck .card.child .card-body{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;border-radius:0 0 14px 14px}
+.deck .card.child .msgs{flex:1 0 auto}
+.deck .card.child .card-body::-webkit-scrollbar{width:7px}
+.deck .card.child .card-body::-webkit-scrollbar-thumb{background:rgba(0,0,0,.12);border-radius:7px}
+.deck .card.child.active{box-shadow:0 22px 44px -26px rgba(25,45,38,.45),0 0 0 3px rgba(45,106,90,.07)}
+.deck .card.peek{cursor:pointer;background:#f6f4ef;border-color:var(--line)}
+.deck .card.peek .card-head{background:#f6f4ef}
+.deck .card.peek .card-term{color:var(--muted)}
+.deck .card.peek:hover .card-term{color:var(--accent)}
+.deck .card.peek .card-body{pointer-events:none;opacity:.25}
+.deck .card.peek .card-del{visibility:hidden}
+.deck-nav{margin-left:auto;display:flex;align-items:center;gap:2px;font-size:12px;color:var(--faint);white-space:nowrap}
+.deck-nav button{width:24px;height:24px;border-radius:6px;color:var(--muted);font-size:10px}
+.deck-nav button:hover:not(:disabled){background:rgba(0,0,0,.06);color:var(--ink)}
+.deck-nav button:disabled{opacity:.25;cursor:default}
+.panel[data-layer="0"] .deck-nav{display:none}
+.data-row{display:flex;align-items:center;gap:6px;margin:4px 0 14px;padding:10px 12px;background:#f7f5f0;border-radius:10px;font-size:13px;color:var(--muted)}
+.data-row span{flex:1;min-width:0}
+.data-row .btn{white-space:nowrap;flex:none}
+.dlg input[hidden]{display:none}
+.btn.small{padding:4px 10px;font-size:13px}
+.btn.danger:hover{border-color:var(--danger);color:var(--danger)}
+
+/* ---------- references panel ---------- */
+#refPop{position:fixed;z-index:999;width:400px;max-width:calc(100vw - 24px);max-height:min(560px,calc(100vh - 24px));display:none;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 60px -18px rgba(20,30,25,.35),0 2px 8px rgba(0,0,0,.06)}
+#refPop.show{display:flex;animation:refin .22s var(--ease)}
+@keyframes refin{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.ref-head{display:flex;align-items:center;gap:8px;padding:12px 12px 10px 16px;border-bottom:1px solid var(--line)}
+.ref-head b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.ref-head .en{font-size:12px;color:var(--faint);font-weight:400;margin-left:6px}
+.ref-body{overflow-y:auto;padding:4px 16px 14px}
+.ref-sec{margin-top:12px}
+.ref-sec h4{margin:0 0 6px;font-size:12px;color:var(--faint);font-weight:600;letter-spacing:.5px}
+.ref-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ref-chips a{font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--ink);text-decoration:none;white-space:nowrap}
+.ref-chips a:hover{border-color:var(--accent);color:var(--accent)}
+.ref-item{display:block;padding:8px 10px;margin:0 -10px;border-radius:9px;text-decoration:none;color:var(--ink)}
+.ref-item:hover{background:#f4f2ed}
+.ref-item .rt{font-size:13.5px;font-weight:600;line-height:1.45;color:var(--accent)}
+.ref-item:hover .rt{text-decoration:underline}
+.ref-item .rs{font-size:12px;color:var(--muted);line-height:1.5;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ref-item .rm{font-size:11.5px;color:var(--faint);margin-top:2px}
+.ref-state{font-size:12px;color:var(--faint);padding:4px 0}
+.ref-foot{font-size:11px;color:var(--faint);padding:8px 16px 10px;border-top:1px solid var(--line);line-height:1.5}
+
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:8px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:all .3s var(--ease);z-index:2000;max-width:80vw}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="sb-head">
+      <div class="logo"><span class="glyph"></span>层层</div>
+      <button class="icon-btn" id="sbCollapse" title="收起侧栏">⟨</button>
+    </div>
+    <button id="newBtn"><span style="font-size:18px;line-height:1">＋</span> 新的学习</button>
+    <div class="sb-label">学习工作区</div>
+    <div id="wsList"></div>
+    <div class="sb-foot">
+      <button id="settingsBtn">⚙︎ <span>设置 · 模型与 API Key</span></button>
+      <span id="modelBadge"></span>
+    </div>
+  </aside>
+  <main id="main">
+    <header id="topbar">
+      <button class="icon-btn" id="sbOpen" title="展开侧栏">☰</button>
+      <div id="crumbs"></div>
+      <div class="nav-btns">
+        <button class="icon-btn" id="navPrev" title="上一层 (Alt+←)">‹</button>
+        <button class="icon-btn" id="navNext" title="下一层 (Alt+→)">›</button>
+      </div>
+      <span class="hint">选中文字 → 解析 / 找资料 · 滑动或 Alt+方向键切换</span>
+    </header>
+    <div id="stage"></div>
+  </main>
+</div>
+
+<div id="selPop"><button type="button" id="selBtn"></button><button type="button" id="refBtn">📚 找资料</button></div>
+<div id="refPop">
+  <div class="ref-head"><b id="refTitle"></b><button class="icon-btn" id="refClose" title="关闭 (Esc)">×</button></div>
+  <div class="ref-body" id="refBody"></div>
+  <div class="ref-foot">链接来自维基百科、OpenAlex 学术库的实时检索和常用搜索入口，不是 AI 编出来的；点击会在新标签页打开。</div>
+</div>
+<div id="toast"></div>
+
+<dialog id="settingsDlg">
+  <form class="dlg" onsubmit="return false">
+    <h2>设置</h2>
+    <label>模型服务商
+      <select id="sProvider"></select>
+    </label>
+    <div id="sKeyWrap">
+      <label>API Key
+        <input id="sKey" type="password" placeholder="粘贴你的 API Key，例如 sk-..." autocomplete="off" spellcheck="false">
+        <small>Key 只保存在这台电脑的浏览器里，请求直接发给对应的模型服务商，不经过其他服务器。</small>
+      </label>
+      <div class="row">
+        <label>模型
+          <input id="sModel" list="sModels" spellcheck="false">
+          <datalist id="sModels"></datalist>
+        </label>
+      </div>
+      <label>接口地址（Base URL）
+        <input id="sBase" spellcheck="false">
+        <small>一般不用改。用中转或私有部署时再修改。</small>
+      </label>
+    </div>
+    <div class="row">
+      <label>解释风格
+        <select id="sLevel">
+          <option value="simple">零基础 · 大白话 + 生活类比</option>
+          <option value="normal">入门 · 通俗但准确</option>
+          <option value="deep">进阶 · 通俗之后补充严谨定义</option>
+        </select>
+      </label>
+      <label>创造性（温度）<span id="sTempV"></span>
+        <input id="sTemp" type="range" min="0" max="1.5" step="0.1">
+      </label>
+    </div>
+    <div class="data-row"><span>学习记录只保存在这个浏览器里</span>
+      <button type="button" class="btn small" id="dExport">导出</button>
+      <button type="button" class="btn small" id="dImport">导入</button>
+      <button type="button" class="btn small danger" id="dClear">清空</button>
+      <input type="file" id="dFile" accept=".json,application/json" hidden>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" class="btn" id="sTest">测试连接</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn" id="sCancel">取消</button>
+      <button type="button" class="btn primary" id="sSave">保存</button>
+    </div>
+    <div id="sTestOut"></div>
+  </form>
+</dialog>
+
+<script>
+/* =========================================================
+   层层 · 学习助理
+   ========================================================= */
+const $ = (s, el = document) => el.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const PROVIDERS = {
+  deepseek:  {name:'DeepSeek', type:'openai', base:'https://api.deepseek.com', models:['deepseek-chat','deepseek-reasoner']},
+  qwen:      {name:'通义千问（阿里云百炼）', type:'openai', base:'https://dashscope.aliyuncs.com/compatible-mode/v1', models:['qwen-plus','qwen-max','qwen-turbo']},
+  moonshot:  {name:'Kimi（月之暗面）', type:'openai', base:'https://api.moonshot.cn/v1', models:['kimi-latest','moonshot-v1-8k']},
+  zhipu:     {name:'智谱 GLM', type:'openai', base:'https://open.bigmodel.cn/api/paas/v4', models:['glm-4-plus','glm-4-flash']},
+  openai:    {name:'OpenAI', type:'openai', base:'https://api.openai.com/v1', models:['gpt-4.1','gpt-4.1-mini','gpt-4o-mini']},
+  anthropic: {name:'Anthropic Claude', type:'anthropic', base:'https://api.anthropic.com', models:['claude-sonnet-5-5','claude-haiku-5-5','claude-opus-5-5']},
+  gemini:    {name:'Google Gemini', type:'openai', base:'https://generativelanguage.googleapis.com/v1beta/openai', models:['gemini-2.5-flash','gemini-2.5-pro']},
+  custom:    {name:'自定义（OpenAI 兼容接口）', type:'openai', base:'', models:[]},
+  demo:      {name:'演示模式（不用 Key，体验交互）', type:'demo', base:'', models:['demo']},
+};
+const LEVELS = {
+  simple:'零基础——假设读者是中学生，完全用大白话和生活类比，不出现公式，除非用户主动要求',
+  normal:'入门——通俗易懂，但保证准确',
+  deep:'进阶——先通俗解释，再补充更严谨的定义、公式或边界条件',
+};
+
+/* ---------------- storage ---------------- */
+const LS_DATA = 'cengceng.data.v1', LS_SET = 'cengceng.settings.v1';
+function readLS(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
+let store = readLS(LS_DATA) || {workspaces:[], currentId:null, sidebarCollapsed:false};
+let settings = Object.assign({active:'deepseek', providers:{}, level:'normal', temperature:0.7}, readLS(LS_SET) || {});
+let saveTimer;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(LS_DATA, JSON.stringify(store)); }
+    catch(e){ toast('保存失败：' + e.message); }
+  }, 300);
+}
+function saveSettings(){ try { localStorage.setItem(LS_SET, JSON.stringify(settings)); } catch {} }
+// clean up streaming flags left by a closed tab
+store.workspaces.forEach(w => Object.values(w.threads).forEach(t => t.messages.forEach(m => {
+  if (m.streaming){ m.streaming = false; if (!m.content) { m.content = '*（上次没有生成完）*'; } }
+})));
+
+/* ---------------- model ---------------- */
+function newThread(parentId, extra={}){ return Object.assign({id:uid(), parentId, messages:[], children:[], activeChildId:null, collapsed:false, createdAt:Date.now()}, extra); }
+function newWorkspace(){
+  const cur = ws();
+  if (cur && !cur.threads[cur.rootId].messages.length) return cur; // reuse empty one
+  const root = newThread(null);
+  const w = {id:uid(), title:'新的学习', createdAt:Date.now(), updatedAt:Date.now(), rootId:root.id, threads:{[root.id]:root}, focus:0};
+  store.workspaces.unshift(w); store.currentId = w.id; save();
+  return w;
+}
+function ws(){ return store.workspaces.find(w => w.id === store.currentId); }
+function layerInfo(w){
+  const L = [[w.rootId]], actives = [w.rootId];
+  let t = w.threads[w.rootId], guard = 0;
+  while (t && t.children.length && guard++ < 60){
+    L.push([...t.children]);
+    if (!t.children.includes(t.activeChildId)) t.activeChildId = t.children[t.children.length - 1];
+    actives.push(t.activeChildId);
+    t = w.threads[t.activeChildId];
+  }
+  return {L, actives};
+}
+function depthOf(w, t){ let d = 0; while (t.parentId){ t = w.threads[t.parentId]; d++; } return d; }
+function makeActive(w, t){ while (t.parentId){ const p = w.threads[t.parentId]; p.activeChildId = t.id; t = p; } }
+function rootTopic(w){ const r = w.threads[w.rootId]; return (r.messages.find(m => m.role === 'user')?.content || w.title || '').slice(0, 120); }
+
+/* ---------------- markdown ---------------- */
+function renderMd(src){
+  if (!src) return '';
+  const codes = [], maths = [];
+  let s = src.replace(/```[\s\S]*?(?:```|$)|`[^`\n]+`/g, m => { codes.push(m); return `%%C${codes.length-1}%%`; });
+  const put = (tex, disp) => { maths.push([tex, disp]); return `%%M${maths.length-1}%%`; };
+  s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => put(t, true))
+       .replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => put(t, true))
+       .replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => put(t, false))
+       .replace(/(^|[^\\$])\$(?!\s)([^\n$]+?)(?<!\s)\$(?!\d)/g, (_, p, t) => p + put(t, false));
+  s = s.replace(/%%C(\d+)%%/g, (_, i) => codes[+i]);
+  let html;
+  if (window.marked){ html = marked.parse(s, {gfm:true, breaks:true}); if (window.DOMPurify) html = DOMPurify.sanitize(html); }
+  else html = fallbackMd(s);
+  return html.replace(/%%M(\d+)%%/g, (_, i) => {
+    const [t, d] = maths[+i];
+    if (window.katex){ try { return katex.renderToString(t, {displayMode:d, throwOnError:false, output:'html'}); } catch {} }
+    return esc(d ? `$$${t}$$` : `$${t}$`);
+  });
+}
+function fallbackMd(s){
+  return s.split(/\n{2,}/).map(b => {
+    let h = esc(b).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+    const m = b.match(/^(#{1,4})\s/); if (m) return `<h${m[1].length+1}>${h.replace(/^#+\s/, '')}</h${m[1].length+1}>`;
+    return `<p>${h}</p>`;
+  }).join('');
+}
+
+/* ---------------- marks (highlighted terms) ---------------- */
+function textNodes(root){
+  const out = [], tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n; while ((n = tw.nextNode())) out.push(n);
+  return out;
+}
+function applyMarks(root, marks){
+  if (!marks || !marks.length) return;
+  for (const m of marks){
+    const nodes = textNodes(root), full = nodes.map(n => n.data).join('');
+    let start = m.start;
+    if (full.substr(start, m.len) !== m.term){ const idx = full.indexOf(m.term); if (idx < 0) continue; start = idx; }
+    const end = start + m.len; let pos = 0; const segs = [];
+    for (const n of nodes){
+      const s = pos, e = pos + n.data.length; pos = e;
+      if (e <= start || s >= end) continue;
+      segs.push([n, Math.max(start, s) - s, Math.min(end, e) - s]);
+    }
+    segs.forEach(([n, a, b]) => {
+      if (n.parentElement.closest('.katex')) return;
+      let node = n;
+      if (a > 0) node = node.splitText(a);
+      if (b - a < node.data.length) node.splitText(b - a);
+      const mk = document.createElement('mark');
+      mk.className = 'term'; mk.dataset.child = m.childId; mk.title = '点击查看解析';
+      node.parentNode.insertBefore(mk, node); mk.appendChild(node);
+    });
+  }
+}
+
+/* ---------------- DOM refs ---------------- */
+const stage = $('#stage'), crumbs = $('#crumbs'), app = $('#app');
+let panels = [];             // panel elements by layer index
+const cardCache = new Map(); // threadId -> card element
+let curLayers = {L:[], actives:[]};
+const running = new Map();   // threadId -> AbortController
+
+/* ---------------- stage rendering ---------------- */
+function renderStage(opts = {}){
+  const w = ws(); if (!w) return;
+  curLayers = layerInfo(w);
+  const L = curLayers.L;
+  if (w.focus > L.length - 1) w.focus = L.length - 1;
+  if (w.focus < 0) w.focus = 0;
+  const fresh = [];
+  while (panels.length < L.length){
+    const p = makePanel(panels.length);
+    if (!opts.instant){
+      p.classList.add('notrans');
+      p.style.transform = `translateX(${stage.clientWidth + 60}px) scale(.9)`;
+      p.style.opacity = 0;
+      fresh.push(p);
+    }
+    stage.appendChild(p); panels.push(p);
+  }
+  while (panels.length > L.length){
+    const p = panels.pop();
+    p.style.opacity = 0; p.style.pointerEvents = 'none';
+    p.style.transform += ' translateX(60px)';
+    setTimeout(() => p.remove(), 500);
+  }
+  L.forEach((ids, i) => fillPanel(panels[i], i, ids));
+  if (fresh.length){ void stage.offsetWidth; fresh.forEach(p => p.classList.remove('notrans')); }
+  layout();
+  renderCrumbs(); renderWsList();
+}
+
+function makePanel(i){
+  const p = document.createElement('section');
+  p.className = 'panel'; p.dataset.layer = i;
+  p.innerHTML = `<div class="panel-head"><span class="layer-tag"></span><span class="panel-title"></span><span class="deck-nav"><button class="dn-up" title="上一个解析 (Alt+↑)">▲</button><span class="dn-c"></span><button class="dn-down" title="下一个解析 (Alt+↓)">▼</button></span></div>
+    <div class="panel-body"></div><div class="veil"><span></span></div>`;
+  p.querySelector('.veil').addEventListener('click', () => setFocus(+p.dataset.layer));
+  p.querySelector('.dn-up').addEventListener('click', () => switchDeck(+p.dataset.layer, -1));
+  p.querySelector('.dn-down').addEventListener('click', () => switchDeck(+p.dataset.layer, 1));
+  return p;
+}
+
+function fillPanel(p, i, ids){
+  const w = ws();
+  const tag = p.querySelector('.layer-tag'), title = p.querySelector('.panel-title');
+  if (i === 0){ tag.textContent = '主线'; title.textContent = w.title; }
+  else {
+    const parent = w.threads[w.threads[ids[0]].parentId];
+    tag.textContent = `第 ${i} 层`;
+    title.textContent = parent.parentId ? `「${parent.term}」里的概念` : '主线里的概念';
+  }
+  const body = p.querySelector('.panel-body');
+  const want = ids.map(id => cardEl(w.threads[id]));
+  const have = [...body.children];
+  if (have.length !== want.length || have.some((el, k) => el !== want[k])){
+    have.forEach(el => { if (!want.includes(el)) el.remove(); });
+    want.forEach((el, k) => { if (body.children[k] !== el) body.insertBefore(el, body.children[k] || null); });
+  }
+  const activeId = curLayers.actives[i];
+  want.forEach(el => { el.classList.toggle('active', i > 0 && el.dataset.tid === activeId); updateCardMeta(w.threads[el.dataset.tid]); });
+  if (i > 0){
+    body.classList.add('deck');
+    const a = ids.indexOf(activeId);
+    p.querySelector('.deck-nav').style.visibility = ids.length > 1 ? '' : 'hidden';
+    p.querySelector('.dn-c').textContent = `${a + 1} / ${ids.length}`;
+    p.querySelector('.dn-up').disabled = a <= 0;
+    p.querySelector('.dn-down').disabled = a >= ids.length - 1;
+    layoutDeck(p);
+  }
+}
+
+/* Cards of one layer, stacked vertically like pages: the active one sits in the
+   centre at full size, the others fold into page edges above and below it. */
+function layoutDeck(p){
+  const body = p.querySelector('.panel-body');
+  if (!body.classList.contains('deck')) return;
+  const cards = [...body.children], n = cards.length; if (!n) return;
+  let a = cards.findIndex(c => c.classList.contains('active')); if (a < 0) a = n - 1;
+  const H = body.clientHeight, HEAD = 48, PEEK = 9, GAP = 6;
+  const A = a, B = n - 1 - a;
+  const topR = A ? 6 + (Math.min(A, 3) - 1) * PEEK + HEAD + GAP : 12;
+  const botR = B ? 6 + (Math.min(B, 3) - 1) * PEEK + HEAD + GAP : 14;
+  const cardH = Math.max(180, H - topR - botR);
+  cards.forEach((c, idx) => {
+    const d = idx - a, k = Math.abs(d), kk = Math.min(k, 3);
+    let y, z;
+    if (d === 0){ y = topR; z = 60; }
+    else if (d < 0){ y = 6 + (Math.min(A, 3) - kk) * PEEK; z = 50 - k; }
+    else { y = topR + cardH + GAP + (kk >= 2 ? HEAD : 0) + (kk >= 3 ? PEEK : 0); z = 50 + k; }
+    const s = 1 - kk * 0.025;
+    if (!c.dataset.placed){
+      c.classList.add('notrans');
+      c.style.transform = `translateY(${H + 30}px)`; c.style.height = cardH + 'px';
+      void c.offsetWidth; c.classList.remove('notrans'); c.dataset.placed = 1;
+    }
+    c.style.transform = `translateY(${y}px) scale(${s})`;
+    c.style.height = cardH + 'px';
+    c.style.zIndex = z;
+    c.style.opacity = k > 3 ? 0 : 1;
+    c.style.pointerEvents = k > 3 ? 'none' : '';
+    c.classList.toggle('peek', d !== 0);
+  });
+}
+function switchDeck(layer, delta){
+  const w = ws(), ids = curLayers.L[layer]; if (!ids || layer === 0) return;
+  const i = ids.indexOf(curLayers.actives[layer]) + delta;
+  if (i < 0 || i >= ids.length) return;
+  const t = w.threads[ids[i]];
+  w.threads[t.parentId].activeChildId = t.id;
+  hidePop(); renderStage(); save();
+}
+
+function layout(){
+  const w = ws(); if (!w) return;
+  const W = stage.clientWidth, f = w.focus, single = panels.length === 1;
+  const fw = single ? Math.min(900, W - 48) : (W < 820 ? W - 76 : Math.min(860, Math.max(540, W * 0.58)));
+  const fx = (W - fw) / 2;
+  const xl1 = Math.min(24, fx - 44), xr1 = Math.min(fx + fw + 22, W - 60);
+  panels.forEach((p, i) => {
+    const d = i - f; let x, s, o, z;
+    if (d === 0)       { x = fx; s = 1; o = 1; z = 100; }
+    else if (d === -1) { x = xl1; s = .9; o = 1; z = 90; }
+    else if (d === -2) { x = xl1 - 18; s = .82; o = 1; z = 80; }
+    else if (d < -2)   { x = xl1 - 40; s = .75; o = 0; z = 70 + d; }
+    else if (d === 1)  { x = xr1; s = .9; o = 1; z = 90; }
+    else if (d === 2)  { x = Math.max(xr1 + 40, W - 20); s = .82; o = 1; z = 91; }
+    else               { x = W + 40; s = .75; o = 0; z = 60 - d; }
+    p.style.width = fw + 'px';
+    p.style.transform = `translateX(${x}px) scale(${s})`;
+    p.style.opacity = o; p.style.zIndex = z;
+    p.style.setProperty('--veil', Math.abs(d) >= 2 ? .72 : .42);
+    p.style.pointerEvents = o === 0 ? 'none' : '';
+    p.classList.toggle('focused', d === 0);
+    p.classList.toggle('left', d < 0); p.classList.toggle('right', d > 0);
+    p.querySelector('.veil span').textContent = d < 0 ? '← 回到这一层' : '进入这一层 →';
+  });
+  panels.forEach(layoutDeck);
+  $('#navPrev').disabled = f <= 0; $('#navNext').disabled = f >= panels.length - 1;
+  $('#navPrev').style.opacity = f <= 0 ? .3 : 1; $('#navNext').style.opacity = f >= panels.length - 1 ? .3 : 1;
+}
+
+function setFocus(i){
+  const w = ws(); if (!w) return;
+  i = Math.max(0, Math.min(panels.length - 1, i));
+  if (w.focus === i) return;
+  w.focus = i; hidePop(); layout(); renderCrumbs(); save();
+}
+
+function renderCrumbs(){
+  const w = ws(); crumbs.innerHTML = '';
+  curLayers.actives.forEach((id, i) => {
+    if (i > 0){ const s = document.createElement('span'); s.className = 'crumb-sep'; s.textContent = '›'; crumbs.appendChild(s); }
+    const b = document.createElement('button');
+    b.className = 'crumb' + (i === w.focus ? ' on' : '');
+    b.textContent = i === 0 ? (w.title || '主线') : w.threads[id].term;
+    b.title = b.textContent;
+    b.onclick = () => setFocus(i);
+    crumbs.appendChild(b);
+  });
+  const on = crumbs.querySelector('.on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+
+/* ---------------- cards ---------------- */
+function cardEl(t){
+  let el = cardCache.get(t.id); if (el) return el;
+  const isChild = !!t.parentId;
+  el = document.createElement('article');
+  el.className = 'card ' + (isChild ? 'child' : 'root'); el.dataset.tid = t.id;
+  el.innerHTML = (isChild ? `<div class="card-head"><span class="card-term"></span><span class="card-meta"></span><button class="card-del" title="移除这个解析">×</button></div>` : '')
+    + `<div class="card-body">${isChild ? '<div class="card-src"></div>' : ''}<div class="msgs"></div>
+       <div class="composer"><div class="cbox"><textarea rows="1" placeholder="${isChild ? '对这个概念继续追问…' : '想弄懂什么？比如：量子力学是什么？'}"></textarea><button class="send">发送</button></div></div></div>`;
+  if (isChild){
+    el.querySelector('.card-term').textContent = t.term;
+    el.querySelector('.card-src').innerHTML = srcHtml(t);
+    el.querySelector('.card-del').addEventListener('click', e => { e.stopPropagation(); askDelete(t.id); });
+  }
+  const ta = el.querySelector('textarea');
+  ta.addEventListener('input', () => autosize(ta));
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); send(t.id); }
+  });
+  el.querySelector('.send').addEventListener('click', () => { const c = running.get(t.id); c ? c.abort() : send(t.id); });
+  cardCache.set(t.id, el);
+  renderMsgs(t); updateComposer(t);
+  return el;
+}
+function srcHtml(t){
+  const ctx = (t.context || '').replace(/\s+/g, ' '), term = (t.rawTerm || t.term).replace(/\s+/g, ' ');
+  const idx = ctx.indexOf(term);
+  if (idx < 0) return `<span class="src-label">原文</span>${esc(ctx.slice(0, 140))}${ctx.length > 140 ? '…' : ''}`;
+  const a = Math.max(0, idx - 60), b = Math.min(ctx.length, idx + term.length + 60);
+  return `<span class="src-label">原文</span>${a > 0 ? '…' : ''}${esc(ctx.slice(a, idx))}<b>${esc(term)}</b>${esc(ctx.slice(idx + term.length, b))}${b < ctx.length ? '…' : ''}`;
+}
+function autosize(ta){ ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 200) + 'px'; }
+function updateComposer(t){
+  const el = cardCache.get(t.id); if (!el) return;
+  const b = el.querySelector('.send'), r = running.has(t.id);
+  b.textContent = r ? '停止' : '发送'; b.classList.toggle('stop', r);
+  updateCardMeta(t);
+}
+function updateCardMeta(t){
+  const el = cardCache.get(t.id); if (!el || !t.parentId) return;
+  const meta = el.querySelector('.card-meta');
+  if (running.has(t.id)) meta.innerHTML = '<span class="busy">解析中…</span>';
+  else meta.textContent = t.children.length ? `${t.children.length} 个子概念 ›` : '';
+}
+function askDelete(tid){
+  const w = ws(), t = w.threads[tid];
+  const n = countDesc(w, t);
+  if (!confirm(`移除「${t.term}」这个解析${n ? `，以及它下面的 ${n} 个子解析` : ''}？`)) return;
+  const kill = id => { const x = w.threads[id]; if (!x) return; x.children.forEach(kill); running.get(id)?.abort(); cardCache.get(id)?.remove(); cardCache.delete(id); delete w.threads[id]; };
+  const p = w.threads[t.parentId];
+  p.children = p.children.filter(c => c !== tid);
+  if (p.activeChildId === tid) p.activeChildId = p.children[p.children.length - 1] || null;
+  p.messages.forEach(m => { if (m.marks) m.marks = m.marks.filter(k => k.childId !== tid); });
+  kill(tid);
+  renderMsgs(p); updateCardMeta(p);
+  renderStage(); save();
+}
+function countDesc(w, t){ return t.children.reduce((s, c) => s + 1 + countDesc(w, w.threads[c]), 0); }
+
+/* ---------------- messages ---------------- */
+function renderMsgs(t){
+  const el = cardCache.get(t.id); if (!el) return;
+  const box = el.querySelector('.msgs'); box.innerHTML = '';
+  const vis = t.messages.filter(m => !m.hidden);
+  if (!t.parentId && !vis.length){ box.appendChild(welcomeEl(t)); return; }
+  vis.forEach(m => box.appendChild(msgEl(t, m)));
+}
+function msgEl(t, m){
+  const d = document.createElement('div');
+  d.className = 'msg ' + m.role; d.dataset.mid = m.id;
+  if (m.role === 'assistant'){
+    const th = document.createElement('details'); th.className = 'think';
+    th.innerHTML = '<summary>思考过程</summary><div class="think-body"></div>';
+    d.appendChild(th);
+  }
+  const md = document.createElement('div'); md.className = 'md'; md.dataset.tid = t.id; md.dataset.mid = m.id;
+  d.appendChild(md);
+  fillMsg(d, m);
+  return d;
+}
+function fillMsg(d, m){
+  const md = d.querySelector('.md');
+  if (m.role === 'user') md.innerHTML = esc(m.content).replace(/\n/g, '<br>');
+  else {
+    md.innerHTML = (m.streaming && !m.content) ? '<span class="dots"><i></i><i></i><i></i></span>' : renderMd(m.content);
+    const th = d.querySelector('.think');
+    if (m.reasoning){ th.style.display = ''; th.querySelector('.think-body').textContent = m.reasoning; if (m.streaming && !m.content) th.open = true; }
+    else th.style.display = 'none';
+  }
+  if (!m.streaming) applyMarks(md, m.marks);
+  d.classList.toggle('error', !!m.error);
+}
+function rerenderMsg(t, m){
+  const card = cardCache.get(t.id); if (!card) return;
+  const d = card.querySelector(`.msg[data-mid="${m.id}"]`);
+  d ? fillMsg(d, m) : renderMsgs(t);
+}
+const pendingUpd = new Set();
+function scheduleMsgUpdate(t, m){
+  if (pendingUpd.has(m.id)) return; pendingUpd.add(m.id);
+  requestAnimationFrame(() => {
+    pendingUpd.delete(m.id);
+    const card = cardCache.get(t.id); if (!card) return;
+    const sc = scrollerOf(card);
+    const follow = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 160;
+    rerenderMsg(t, m);
+    if (follow) sc.scrollTop = sc.scrollHeight;
+  });
+}
+function scrollerOf(card){ return card.classList.contains('root') ? card.closest('.panel-body') : card.querySelector('.card-body'); }
+function scrollToCard(tid, flash){
+  setTimeout(() => {
+    const card = cardCache.get(tid); if (!card) return;
+    if (flash){ card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
+  }, 120);
+}
+
+function welcomeEl(){
+  const d = document.createElement('div'); d.className = 'welcome';
+  const P = PROVIDERS[settings.active], cfg = settings.providers[settings.active] || {};
+  const needKey = P.type !== 'demo' && !(cfg.key || '').trim();
+  d.innerHTML = `<h1>今天想弄懂什么？</h1>
+    <p>先问一个问题。回答里遇到看不懂的词，<b>用鼠标选中它，点「解析」</b>，右边会展开新的一层专门讲这个词；讲解里还有不懂的，就继续选、继续往右剥。</p>
+    <div class="how"><div><b>① 提问</b>在主线里问你的大问题</div><div><b>② 选词解析</b>不懂的词选中 → 解析</div><div><b>③ 层层深入</b>点左右两侧的层来回切换</div></div>
+    <div class="examples"></div>
+    ${needKey ? `<div class="keywarn">还没有填写 ${esc(P.name)} 的 API Key。<button data-act="settings">去设置</button>，或者 <button data-act="demo">先用演示模式体验</button>。</div>` : ''}`;
+  ['量子力学到底是什么？', '用通俗的话讲讲区块链的原理', '神经网络是怎么"学习"的？', '通货膨胀为什么会发生？'].forEach(q => {
+    const b = document.createElement('button'); b.textContent = q;
+    b.onclick = () => send(ws().rootId, q);
+    d.querySelector('.examples').appendChild(b);
+  });
+  d.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+    if (b.dataset.act === 'settings') openSettings();
+    else { settings.active = 'demo'; saveSettings(); updateBadge(); renderMsgs(ws().threads[ws().rootId]); toast('已切换到演示模式'); }
+  });
+  return d;
+}
+
+/* ---------------- sending ---------------- */
+function send(tid, override){
+  const w = ws(), t = w.threads[tid];
+  if (!t || running.has(tid)) return;
+  const card = cardCache.get(tid), ta = card.querySelector('textarea');
+  const text = (override ?? ta.value).trim(); if (!text) return;
+  ta.value = ''; autosize(ta);
+  t.messages.push({id:uid(), role:'user', content:text, marks:[]});
+  if (!t.parentId && w.title === '新的学习'){ w.title = text.replace(/\s+/g, ' ').slice(0, 30); renderCrumbs(); fillPanel(panels[0], 0, [w.rootId]); }
+  if (t.parentId){ const was = curLayers.actives.includes(tid); makeActive(w, t); if (!was) renderStage(); }
+  w.updatedAt = Date.now();
+  runAssistant(t);
+}
+
+async function runAssistant(t){
+  const w = ws(), wsId = w.id;
+  const msg = {id:uid(), role:'assistant', content:'', reasoning:'', marks:[], streaming:true};
+  const history = t.messages.filter(m => !m.error && m.content).map(m => ({role:m.role, content:m.content}));
+  t.messages.push(msg);
+  const ctrl = new AbortController(); running.set(t.id, ctrl);
+  renderMsgs(t); updateComposer(t);
+  const card = cardCache.get(t.id);
+  if (card){ const sc = scrollerOf(card); if (sc) requestAnimationFrame(() => { sc.scrollTop = sc.scrollHeight; }); }
+  const system = t.parentId ? explainSystem(w, t) : rootSystem();
+  try {
+    for await (const d of streamChat(system, history, ctrl.signal, getConf())){
+      if (d.content) msg.content += d.content;
+      if (d.reasoning) msg.reasoning += d.reasoning;
+      scheduleMsgUpdate(t, msg);
+    }
+  } catch(e){
+    if (e.name === 'AbortError') msg.content += msg.content ? '\n\n*（已停止）*' : '*（已停止）*';
+    else { msg.error = true; msg.content = (msg.content ? msg.content + '\n\n' : '') + '⚠️ ' + e.message; }
+  }
+  msg.streaming = false; running.delete(t.id);
+  if (store.currentId === wsId){ rerenderMsg(t, msg); updateComposer(t); }
+  const ww = store.workspaces.find(x => x.id === wsId); if (ww) ww.updatedAt = Date.now();
+  save(); renderWsList();
+}
+
+function rootSystem(){
+  return `你是「层层」学习助理里的主讲老师，帮助用户系统地学习一个主题。
+- 回答结构清晰，善用小标题和列表；
+- 准确、完整。需要专业术语时可以正常使用——用户随时可以选中不懂的词，交给另一位助手单独讲解；
+- 数学公式用 LaTeX：行内用 $...$，独立成行用 $$...$$；
+- 默认用中文回答，除非用户用其他语言提问。
+读者水平：${LEVELS[settings.level] || LEVELS.normal}。`;
+}
+function explainSystem(w, t){
+  const chain = []; let x = t;
+  while (x.parentId){ chain.unshift(x.term); x = w.threads[x.parentId]; }
+  return `你是「层层」学习助理中的「概念解析员」。
+用户正在学习：「${rootTopic(w)}」。
+为了弄懂它，用户一路追问的概念链是：主线 → ${chain.join(' → ')}。
+现在用户卡在了「${t.term}」这个词上，它出现在这段话里：
+"""
+${t.context || ''}
+"""
+请帮用户真正弄懂「${t.term}」：
+1. 先用一两句大白话说清楚它是什么；
+2. 给一个生活化的类比或小例子；
+3. 说明它在上面那段话里是什么意思、为什么出现在那里；
+4. 尽量不引入新的专业术语，实在要用，就在括号里用一句话顺带解释；
+5. 精炼（一般 300 字以内），用 Markdown，数学公式用 $...$ 或 $$...$$。
+之后用户可能继续追问，请始终围绕这个概念回答，不要跑题。
+读者水平：${LEVELS[settings.level] || LEVELS.normal}。`;
+}
+
+/* ---------------- LLM ---------------- */
+function getConf(pid = settings.active, provs = settings.providers){
+  const P = PROVIDERS[pid] || PROVIDERS.deepseek, c = provs[pid] || {};
+  return {pid, P, key:(c.key || '').trim(), base:((c.base || P.base || '').trim()).replace(/\/+$/, ''), model:(c.model || P.models[0] || '').trim(), temperature:settings.temperature};
+}
+async function* streamChat(system, messages, signal, conf){
+  const {P, key, base, model, temperature} = conf;
+  if (P.type === 'demo'){ yield* demoStream(system, messages, signal); return; }
+  if (!key) throw new Error(`还没有填写 ${P.name} 的 API Key，请点左下角「设置」。`);
+  if (!base) throw new Error('请在设置里填写接口地址（Base URL）。');
+  if (!model) throw new Error('请在设置里填写模型名称。');
+  let res;
+  try {
+    if (P.type === 'anthropic'){
+      res = await fetch(base + '/v1/messages', {method:'POST', signal, headers:{'content-type':'application/json', 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
+        body:JSON.stringify({model, max_tokens:4096, system, messages, stream:true, temperature:Math.min(1, temperature)})});
+    } else {
+      res = await fetch(base + '/chat/completions', {method:'POST', signal, headers:{'content-type':'application/json', 'authorization':'Bearer ' + key},
+        body:JSON.stringify({model, messages:[{role:'system', content:system}, ...messages], stream:true, temperature})});
+    }
+  } catch(e){
+    if (e.name === 'AbortError') throw e;
+    throw new Error('网络请求失败。请检查网络；如果网络正常，可能是该服务商不允许浏览器直接调用（跨域限制），可以换一家试试。');
+  }
+  if (!res.ok){
+    let txt = ''; try { txt = await res.text(); } catch {}
+    let m = txt; try { const j = JSON.parse(txt); m = j.error?.message || j.message || txt; } catch {}
+    const hint = {401:'（API Key 不正确或已失效）', 402:'（账户余额不足）', 403:'（没有权限）', 404:'（接口地址或模型名不对）', 429:'（请求太频繁或额度用完）'}[res.status] || '';
+    throw new Error(`接口返回 ${res.status}${hint}：${String(m).slice(0, 300)}`);
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+  while (true){
+    const {done, value} = await reader.read(); if (done) break;
+    buf += dec.decode(value, {stream:true});
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0){
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim(); if (data === '[DONE]') return;
+      let j; try { j = JSON.parse(data); } catch { continue; }
+      if (P.type === 'anthropic'){
+        if (j.type === 'content_block_delta'){ if (j.delta?.text) yield {content:j.delta.text}; if (j.delta?.thinking) yield {reasoning:j.delta.thinking}; }
+        else if (j.type === 'error') throw new Error(j.error?.message || '接口错误');
+      } else {
+        if (j.error) throw new Error(j.error.message || '接口错误');
+        const d = j.choices?.[0]?.delta || {};
+        if (d.reasoning_content) yield {reasoning:d.reasoning_content};
+        if (d.content) yield {content:d.content};
+      }
+    }
+  }
+}
+
+const DEMO_ROOT = String.raw`*（演示模式：这是一段固定的示例回答，用来体验「选词解析」。在设置里填好 API Key 就能真正对话。）*
+
+## 量子力学是什么？
+
+**量子力学**是研究微观粒子（比如电子、光子）运动规律的物理理论。和我们熟悉的经典力学很不一样，在量子世界里：
+
+1. **叠加态**：粒子在被测量之前，可以同时处于多种状态的组合。
+2. **波粒二象性**：粒子既表现出粒子的性质，也表现出波的性质。
+3. **不确定性原理**：无法同时精确知道粒子的位置和动量，即 $\Delta x \cdot \Delta p \ge \frac{\hbar}{2}$。
+
+描述粒子状态的核心工具是**波函数** $\psi$，它随时间的变化遵循**薛定谔方程**：
+
+$$ i\hbar \frac{\partial}{\partial t}\psi = \hat{H}\psi $$
+
+其中 $\hat{H}$ 叫**哈密顿算符**，代表系统的总能量。所有可能的波函数一起构成一个叫**希尔伯特空间**的数学空间。
+
+> 试试看：用鼠标选中上面任何一个看不懂的词，比如「哈密顿算符」，然后点「解析」。`;
+async function* demoStream(system, messages, signal){
+  const isExplain = system.includes('概念解析员');
+  const last = messages[messages.length - 1]?.content || '';
+  let text;
+  if (isExplain){
+    const term = (system.match(/卡在了「([\s\S]+?)」这个词/) || [])[1] || '这个词';
+    text = messages.length > 1
+      ? `*（演示模式）* 你追问的是：「${last}」。接入真实模型后，这里会围绕「${term}」继续回答你。`
+      : `*（演示模式的占位解释）*\n\n**${term}**，用一句大白话说：接入真实的大模型后，这里会用通俗的语言告诉你「${term}」到底是什么。\n\n### 打个比方\n想象你在剥洋葱：每遇到一个不懂的词，就往里剥一层。现在你就在「${term}」这一层。\n\n### 在原文里\n它出现在左边那一层的回答中。点左侧的面板可以回去；也可以继续在这里**选中词语**往下一层解析，比如：**能量**、**算符**、**向量空间**。`;
+  } else {
+    text = messages.length > 1 ? `*（演示模式）* 收到：「${last}」。在设置里填好 API Key 后就能真正对话。` : DEMO_ROOT;
+  }
+  for (let i = 0; i < text.length; i += 3){
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    await new Promise(r => setTimeout(r, 12));
+    yield {content:text.slice(i, i + 3)};
+  }
+}
+
+/* ---------------- selection → 解析 ---------------- */
+const selPop = $('#selPop'), selBtn = $('#selBtn');
+let pendingSel = null;
+function fragText(f){ return f.textContent; }
+function getSelInfo(){
+  const sel = getSelection(); if (!sel.rangeCount || sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  const sEl = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+  const md = sEl && sEl.closest('.md'); if (!md || !md.contains(r.endContainer)) return null;
+  const panel = md.closest('.panel'); if (!panel || +panel.dataset.layer !== ws().focus) return null;
+  const pre = document.createRange(); pre.setStart(md, 0); pre.setEnd(r.startContainer, r.startOffset);
+  const off = fragText(pre.cloneContents()).length;
+  const raw = fragText(r.cloneContents());
+  const lead = raw.length - raw.trimStart().length, term = raw.trim();
+  if (!term) return null;
+  const block = sEl.closest('p,li,td,th,h1,h2,h3,h4,h5,blockquote,pre') || md;
+  let ctx = (md.contains(block) ? block : md).textContent.trim();
+  if (ctx.length < 30 && block.parentElement && md.contains(block.parentElement)) ctx = block.parentElement.textContent.trim();
+  if (ctx.length > 600){ const k = Math.max(0, ctx.indexOf(term) - 250); ctx = ctx.slice(k, k + 600); }
+  return {md, tid:md.dataset.tid, mid:md.dataset.mid, start:off + lead, rawTerm:term, term:term.replace(/\s+/g, ' '), context:ctx, rect:r.getBoundingClientRect()};
+}
+function showPop(info){
+  pendingSel = info;
+  const w = ws(), t = w.threads[info.tid], m = t.messages.find(x => x.id === info.mid);
+  const ex = (m.marks || []).find(k => k.term === info.rawTerm && w.threads[k.childId]);
+  const short = info.term.length > 14 ? info.term.slice(0, 14) + '…' : info.term;
+  selBtn.innerHTML = ex ? `↪ 查看「${esc(short)}」的解析` : `🔍 解析「${esc(short)}」`;
+  pendingSel.existing = ex?.childId;
+  const r = info.rect; let top = r.top - 44, below = false;
+  if (top < 60){ top = r.bottom + 10; below = true; }
+  selPop.style.left = Math.max(80, Math.min(innerWidth - 80, r.left + r.width / 2)) + 'px';
+  selPop.style.top = top + 'px';
+  selPop.classList.toggle('below', below);
+  selPop.classList.remove('show'); void selPop.offsetWidth; selPop.classList.add('show');
+}
+function hidePop(){ selPop.classList.remove('show'); pendingSel = null; hideRefs(); }
+document.addEventListener('mouseup', e => {
+  if (e.target instanceof Element && e.target.closest('#selPop,#refPop')) return;
+  setTimeout(() => {
+    const info = getSelInfo();
+    if (!info) return hidePop();
+    if (info.term.length > 60){ hidePop(); toast('选得有点长了，挑一个词或短语试试'); return; }
+    showPop(info);
+  }, 10);
+});
+document.addEventListener('mousedown', e => { if (!(e.target instanceof Element && e.target.closest('#selPop,#refPop'))) hidePop(); });
+selPop.addEventListener('mousedown', e => e.preventDefault());
+$('#refBtn').addEventListener('click', () => { if (pendingSel) openRefs(pendingSel); });
+$('#refClose').addEventListener('click', hidePop);
+selBtn.addEventListener('click', () => {
+  const info = pendingSel; if (!info) return;
+  hidePop(); getSelection().removeAllRanges();
+  info.existing ? openChild(info.existing) : createChild(info);
+});
+
+/* ---------------- 找资料 (references) ---------------- */
+const refPop = $('#refPop'), refBody = $('#refBody');
+let refSeq = 0;
+const enCache = new Map();
+function hideRefs(){ refPop.classList.remove('show'); $('#refBtn').classList.remove('on'); refSeq++; }
+function placeRefs(){
+  const sp = selPop.getBoundingClientRect(), W = 400, M = 12;
+  const w = Math.min(W, innerWidth - 24);
+  let left = sp.right + 10, top = sp.top;
+  if (left + w > innerWidth - M) left = sp.left - w - 10;
+  if (left < M){ left = Math.max(M, Math.min(innerWidth - w - M, sp.left + sp.width / 2 - w / 2)); top = sp.bottom + 10; }
+  const h = Math.min(560, innerHeight - 24);
+  top = Math.max(M, Math.min(top, innerHeight - h - M));
+  refPop.style.left = left + 'px'; refPop.style.top = top + 'px';
+}
+const hasCJK = s => /[㐀-鿿]/.test(s);
+const enc = encodeURIComponent;
+function quickLinks(term, en){
+  const q = en || term;
+  return [
+    ['维基百科', `https://zh.wikipedia.org/w/index.php?search=${enc(term)}`],
+    ['百度百科', `https://baike.baidu.com/search?word=${enc(term)}`],
+    ['Google 学术', `https://scholar.google.com/scholar?q=${enc(q)}`],
+    ['百度学术', `https://xueshu.baidu.com/s?wd=${enc(term)}`],
+    ['arXiv', `https://arxiv.org/search/?query=${enc(q)}&searchtype=all`],
+    ['Bing', `https://www.bing.com/search?q=${enc(term)}`],
+    ['B站视频', `https://search.bilibili.com/all?keyword=${enc(term)}`],
+  ].map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${n}</a>`).join('');
+}
+function refSection(id, title, inner){ return `<div class="ref-sec" id="${id}"><h4>${title}</h4><div class="ref-list">${inner}</div></div>`; }
+function setSec(id, html){ const el = refBody.querySelector('#' + id + ' .ref-list'); if (el) el.innerHTML = html; }
+function stripTags(h){ const d = document.createElement('div'); d.innerHTML = h || ''; return d.textContent; }
+async function fetchJSON(url, ms = 9000){
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(url, {signal:c.signal}); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function wikiSearch(lang, q){
+  const j = await fetchJSON(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${enc(q)}&srlimit=3&format=json&utf8=1&origin=*`);
+  return (j.query?.search || []).map(x => ({
+    title:x.title, snippet:stripTags(x.snippet),
+    url:`https://${lang}.wikipedia.org/${lang === 'zh' ? 'zh-cn' : 'wiki'}/${enc(x.title.replace(/ /g, '_'))}`,
+    meta:lang === 'zh' ? '维基百科（中文）' : 'Wikipedia (English)'
+  }));
+}
+async function openAlexSearch(q){
+  const j = await fetchJSON(`https://api.openalex.org/works?search=${enc(q)}&per-page=10&select=id,display_name,publication_year,cited_by_count,doi,primary_location,authorships`);
+  return (j.results || []).filter(x => x.display_name)
+    .sort((a, b) => (b.cited_by_count || 0) - (a.cited_by_count || 0)).slice(0, 5)
+    .map(x => {
+      const au = (x.authorships || []).map(a => a.author?.display_name).filter(Boolean);
+      const venue = x.primary_location?.source?.display_name;
+      return {
+        title:stripTags(x.display_name),
+        url:x.doi || x.primary_location?.landing_page_url || x.id,
+        meta:[au.slice(0, 2).join(', ') + (au.length > 2 ? ' 等' : ''), x.publication_year, venue, `被引 ${(x.cited_by_count || 0).toLocaleString()} 次`].filter(Boolean).join(' · ')
+      };
+    });
+}
+function itemsHtml(items){
+  if (!items.length) return '<div class="ref-state">没有找到相关结果</div>';
+  return items.map(it => `<a class="ref-item" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
+    <div class="rt">${esc(it.title)}</div>${it.snippet ? `<div class="rs">${esc(it.snippet)}</div>` : ''}<div class="rm">${esc(it.meta)}</div></a>`).join('');
+}
+async function englishTerm(info){
+  const term = info.term;
+  if (!hasCJK(term)) return term;
+  if (enCache.has(term)) return enCache.get(term);
+  const conf = getConf();
+  if (conf.P.type === 'demo' || !conf.key) return null;
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 12000);
+  let out = '';
+  try {
+    for await (const d of streamChat('你是学术术语翻译器。只输出英文术语本身，不要解释、不要引号、不要句号。',
+      [{role:'user', content:`把「${term}」翻译成学术界通用的英文名称。它出现在这段话里：${(info.context || '').slice(0, 200)}`}], ctrl.signal, conf)){
+      if (d.content) out += d.content; if (out.length > 120) break;
+    }
+  } catch { return null; } finally { clearTimeout(t); }
+  out = out.split('\n')[0].replace(/["“”'。.*`]/g, '').trim().slice(0, 80);
+  if (!out || hasCJK(out)) return null;
+  enCache.set(term, out); return out;
+}
+async function openRefs(info){
+  const id = ++refSeq;
+  $('#refBtn').classList.add('on');
+  $('#refTitle').innerHTML = `「${esc(info.term)}」的相关资料<span class="en" id="refEn"></span>`;
+  const loading = '<div class="ref-state">正在检索…</div>';
+  refBody.innerHTML = refSection('rq', '快速搜索', `<div class="ref-chips">${quickLinks(info.term)}</div>`)
+    + refSection('rw', '百科条目', loading) + refSection('rp', '学术文献 · 按被引次数排序', loading);
+  refPop.classList.add('show'); placeRefs(); refBody.scrollTop = 0;
+  const alive = () => id === refSeq;
+  const fail = '<div class="ref-state">暂时无法访问（可能被网络限制），可以用上面的快速搜索。</div>';
+
+  const zhP = hasCJK(info.term) ? wikiSearch('zh', info.term).catch(() => null) : Promise.resolve([]);
+  const en = await englishTerm(info);
+  if (!alive()) return;
+  if (en && en !== info.term){
+    $('#refEn').textContent = en;
+    setSec('rq', `<div class="ref-chips">${quickLinks(info.term, en)}</div>`);
+  }
+  const enP = en ? wikiSearch('en', en).catch(() => null) : Promise.resolve([]);
+  const paperQ = en || info.term;
+  Promise.all([zhP, enP]).then(([zh, enw]) => {
+    if (!alive()) return;
+    if (zh === null && enw === null) return setSec('rw', fail);
+    setSec('rw', itemsHtml([...(zh || []), ...(enw || [])].slice(0, 5)));
+  });
+  openAlexSearch(paperQ).then(items => {
+    if (!alive()) return;
+    let html = itemsHtml(items);
+    if (!en && hasCJK(info.term)) html += '<div class="ref-state">提示：学术库以英文为主。填好模型 API Key 后会自动把术语译成英文再检索，结果更准。</div>';
+    setSec('rp', html);
+  }).catch(() => { if (alive()) setSec('rp', fail); });
+}
+
+function createChild(info){
+  const w = ws(), parent = w.threads[info.tid], msg = parent.messages.find(m => m.id === info.mid);
+  const child = newThread(parent.id, {term:info.term, rawTerm:info.rawTerm, context:info.context});
+  w.threads[child.id] = child; parent.children.push(child.id);
+  (msg.marks = msg.marks || []).push({childId:child.id, start:info.start, len:info.rawTerm.length, term:info.rawTerm});
+  makeActive(w, child);
+  rerenderMsg(parent, msg); updateCardMeta(parent);
+  w.focus = depthOf(w, child); w.updatedAt = Date.now();
+  child.messages.push({id:uid(), role:'user', hidden:true, content:`「${child.term}」是什么意思？`});
+  renderStage();
+  scrollToCard(child.id, true);
+  runAssistant(child);
+  save();
+}
+function openChild(childId){
+  const w = ws(), c = w.threads[childId]; if (!c) return;
+  makeActive(w, c);
+  w.focus = depthOf(w, c);
+  renderStage(); scrollToCard(childId, true); save();
+}
+
+/* clicks inside stage: marks + activating a card */
+stage.addEventListener('click', e => {
+  const mk = e.target.closest('mark.term');
+  if (mk && !getSelection().toString() && mk.closest('.panel.focused')) openChild(mk.dataset.child);
+});
+stage.addEventListener('mousedown', e => {
+  const card = e.target.closest('.card.child'); if (!card || !card.closest('.panel.focused')) return;
+  const w = ws(), t = w.threads[card.dataset.tid]; if (!t) return;
+  const p = w.threads[t.parentId];
+  if (p.activeChildId !== t.id){ p.activeChildId = t.id; renderStage(); save(); }
+});
+
+stage.addEventListener('scroll', hidePop, true);
+
+/* horizontal swipe / keys */
+let wheelAcc = 0, wheelLock = 0;
+stage.addEventListener('wheel', e => {
+  if (Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.4) return;
+  e.preventDefault();
+  if (Date.now() < wheelLock) return;
+  wheelAcc += e.deltaX;
+  if (Math.abs(wheelAcc) > 90){ setFocus(ws().focus + (wheelAcc > 0 ? 1 : -1)); wheelAcc = 0; wheelLock = Date.now() + 650; }
+}, {passive:false});
+let vAcc = 0, vLock = 0, vLast = 0;
+stage.addEventListener('wheel', e => {
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  const deck = e.target.closest('.panel.focused .panel-body.deck'); if (!deck) return;
+  const now = Date.now();
+  if (now - vLast > 260) vAcc = 0;
+  vLast = now;
+  if (now < vLock){ e.preventDefault(); return; }
+  const dir = e.deltaY > 0 ? 1 : -1;
+  const card = e.target.closest('.card.child');
+  const inActive = card && !card.classList.contains('peek');
+  if (inActive){
+    const sc = card.querySelector('.card-body');
+    const atTop = sc.scrollTop <= 0, atBot = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+    if ((dir < 0 && !atTop) || (dir > 0 && !atBot)){ vAcc = 0; return; }   // let the card scroll normally
+  }
+  e.preventDefault();
+  vAcc += e.deltaY;
+  if (Math.abs(vAcc) > (inActive ? 200 : 50)){
+    const ids = curLayers.L[ws().focus] || [], a = ids.indexOf(curLayers.actives[ws().focus]);
+    vAcc = 0;
+    if ((dir < 0 && a > 0) || (dir > 0 && a < ids.length - 1)){ switchDeck(ws().focus, dir); vLock = now + 750; }
+  }
+}, {passive:false});
+
+document.addEventListener('keydown', e => {
+  if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')){ e.preventDefault(); setFocus(ws().focus + (e.key === 'ArrowRight' ? 1 : -1)); }
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')){ e.preventDefault(); switchDeck(ws().focus, e.key === 'ArrowDown' ? 1 : -1); }
+  if (e.key === 'Escape') hidePop();
+});
+$('#navPrev').onclick = () => setFocus(ws().focus - 1);
+$('#navNext').onclick = () => setFocus(ws().focus + 1);
+
+/* ---------------- sidebar ---------------- */
+function fmtTime(ts){
+  const d = new Date(ts), n = new Date();
+  if (d.toDateString() === n.toDateString()) return d.toTimeString().slice(0, 5);
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+function renderWsList(){
+  const box = $('#wsList'); box.innerHTML = '';
+  [...store.workspaces].sort((a, b) => b.updatedAt - a.updatedAt).forEach(w => {
+    const n = Object.keys(w.threads).length - 1;
+    const it = document.createElement('div');
+    it.className = 'ws-item' + (w.id === store.currentId ? ' on' : '');
+    it.innerHTML = `<div class="t"><div class="t1"></div><div class="t2">${fmtTime(w.updatedAt)}${n ? ` · ${n} 个解析` : ''}</div></div><button class="del" title="删除">×</button>`;
+    it.querySelector('.t1').textContent = w.title;
+    it.onclick = () => switchWs(w.id);
+    it.querySelector('.del').onclick = e => { e.stopPropagation(); deleteWs(w.id); };
+    box.appendChild(it);
+  });
+}
+function switchWs(id){
+  if (store.currentId === id) return;
+  store.currentId = id; save(); resetStage(); renderStage({instant:true});
+}
+function resetStage(){ hidePop(); stage.innerHTML = ''; panels = []; cardCache.clear(); }
+function deleteWs(id){
+  const w = store.workspaces.find(x => x.id === id);
+  if (!confirm(`删除「${w.title}」整个学习工作区？里面的所有解析都会被删除。`)) return;
+  Object.keys(w.threads).forEach(tid => running.get(tid)?.abort());
+  store.workspaces = store.workspaces.filter(x => x.id !== id);
+  if (store.currentId === id){
+    store.currentId = store.workspaces[0]?.id || null;
+    if (!store.currentId) newWorkspace();
+    resetStage(); renderStage({instant:true});
+  } else renderWsList();
+  save();
+}
+$('#newBtn').onclick = () => {
+  const before = store.currentId; const w = newWorkspace();
+  if (w.id !== before){ resetStage(); renderStage({instant:true}); }
+  setTimeout(() => cardEl(w.threads[w.rootId]).querySelector('textarea').focus(), 50);
+};
+function setSidebar(c){ store.sidebarCollapsed = c; app.classList.toggle('sb-collapsed', c); save(); }
+$('#sbCollapse').onclick = () => setSidebar(true);
+$('#sbOpen').onclick = () => setSidebar(false);
+$('#sidebar').addEventListener('transitionend', layout);
+
+/* ---------------- settings ---------------- */
+const dlg = $('#settingsDlg');
+let draft = null, draftPid = null;
+function updateBadge(){
+  const c = getConf();
+  $('#modelBadge').textContent = c.P.type === 'demo' ? '当前：演示模式' : `当前：${c.P.name} · ${c.model}${c.key ? '' : '（未填 Key）'}`;
+}
+function openSettings(){
+  draft = JSON.parse(JSON.stringify(settings.providers)); draftPid = settings.active;
+  const sel = $('#sProvider'); sel.innerHTML = '';
+  Object.entries(PROVIDERS).forEach(([k, P]) => { const o = document.createElement('option'); o.value = k; o.textContent = P.name; sel.appendChild(o); });
+  sel.value = draftPid; loadProviderFields(draftPid);
+  $('#sLevel').value = settings.level; $('#sTemp').value = settings.temperature; $('#sTempV').textContent = settings.temperature;
+  $('#sTestOut').textContent = ''; $('#sTestOut').className = '';
+  dlg.showModal();
+}
+function loadProviderFields(pid){
+  const P = PROVIDERS[pid], c = draft[pid] || {};
+  $('#sKeyWrap').style.display = P.type === 'demo' ? 'none' : '';
+  $('#sKey').value = c.key || ''; $('#sModel').value = c.model || P.models[0] || ''; $('#sBase').value = c.base || P.base;
+  $('#sModels').innerHTML = P.models.map(m => `<option value="${m}">`).join('');
+}
+function stashProviderFields(){
+  const P = PROVIDERS[draftPid];
+  draft[draftPid] = {key:$('#sKey').value.trim(), model:$('#sModel').value.trim(), base:$('#sBase').value.trim() === P.base ? '' : $('#sBase').value.trim()};
+}
+$('#sProvider').onchange = e => { stashProviderFields(); draftPid = e.target.value; loadProviderFields(draftPid); $('#sTestOut').textContent = ''; };
+$('#sTemp').oninput = e => $('#sTempV').textContent = e.target.value;
+$('#sCancel').onclick = () => dlg.close();
+$('#sSave').onclick = () => {
+  stashProviderFields();
+  settings.providers = draft; settings.active = draftPid; settings.level = $('#sLevel').value; settings.temperature = +$('#sTemp').value;
+  saveSettings(); updateBadge(); dlg.close(); toast('设置已保存');
+  const w = ws(); const r = w.threads[w.rootId]; if (!r.messages.length) renderMsgs(r);
+};
+$('#sTest').onclick = async () => {
+  stashProviderFields();
+  const out = $('#sTestOut'); out.className = ''; out.textContent = '正在连接…';
+  const conf = getConf(draftPid, draft);
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 30000);
+  let got = '';
+  try {
+    for await (const d of streamChat('你是一个测试助手。', [{role:'user', content:'请只回复四个字：连接成功'}], ctrl.signal, conf)){ if (d.content) got += d.content; if (got.length > 40) { ctrl.abort(); break; } }
+    out.className = 'ok'; out.textContent = '✓ 连接正常，模型回复：' + (got.trim() || '（空）');
+  } catch(e){
+    out.className = 'bad'; out.textContent = e.name === 'AbortError' ? (got ? '✓ 连接正常，模型回复：' + got : '✗ 连接超时') : '✗ ' + e.message;
+    if (e.name === 'AbortError' && got) out.className = 'ok';
+  }
+  clearTimeout(timer);
+};
+$('#settingsBtn').onclick = openSettings;
+
+$('#dExport').onclick = () => {
+  const blob = new Blob([JSON.stringify({app:'cengceng', version:1, exportedAt:new Date().toISOString(), data:store}, null, 2)], {type:'application/json'});
+  const a = document.createElement('a'), d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `层层学习记录-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('#dImport').onclick = () => $('#dFile').click();
+$('#dFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  try {
+    const j = JSON.parse(await file.text()), list = (j.data || j).workspaces;
+    if (!Array.isArray(list)) throw new Error('格式不对');
+    const have = new Set(store.workspaces.map(w => w.id)); let added = 0;
+    list.forEach(w => { if (w && w.id && w.threads && w.rootId && !have.has(w.id)){ store.workspaces.push(w); added++; } });
+    save(); renderWsList(); toast(`导入了 ${added} 个学习工作区`);
+  } catch(err){ toast('导入失败：' + err.message); }
+};
+$('#dClear').onclick = () => {
+  if (!confirm('清空这个浏览器里的全部学习记录？此操作无法撤销（API Key 设置会保留）。')) return;
+  running.forEach(c => c.abort());
+  store.workspaces = []; store.currentId = null;
+  newWorkspace(); resetStage(); renderStage({instant:true}); dlg.close(); toast('已清空');
+};
+
+/* ---------------- misc ---------------- */
+let toastTimer;
+function toast(s){ const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400); }
+new ResizeObserver(() => { layout(); hidePop(); }).observe(stage);
+addEventListener('resize', () => { if (refPop.classList.contains('show')) placeRefs(); });
+
+/* ---------------- boot ---------------- */
+if (!ws()){ if (store.workspaces.length) store.currentId = store.workspaces[0].id; else newWorkspace(); }
+app.classList.toggle('sb-collapsed', !!store.sidebarCollapsed);
+updateBadge();
+renderStage({instant:true});
+</script>
+</body>
+</html>
