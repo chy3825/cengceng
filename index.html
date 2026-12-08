@@ -287,7 +287,7 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
         <button class="icon-btn" id="navPrev" title="上一层 (Alt+←)">‹</button>
         <button class="icon-btn" id="navNext" title="下一层 (Alt+→)">›</button>
       </div>
-      <span class="hint">选中文字 → 解析 / 找资料 · 滑动或 Alt+方向键切换</span>
+      <span class="hint">选中文字 → 解析 / 找资料 · 右击高亮词直接找资料</span>
     </header>
     <div id="stage"></div>
   </main>
@@ -473,7 +473,7 @@ function applyMarks(root, marks){
       if (a > 0) node = node.splitText(a);
       if (b - a < node.data.length) node.splitText(b - a);
       const mk = document.createElement('mark');
-      mk.className = 'term'; mk.dataset.child = m.childId; mk.title = '点击查看解析';
+      mk.className = 'term'; mk.dataset.child = m.childId; mk.title = '点击查看解析 · 右击找资料';
       node.parentNode.insertBefore(mk, node); mk.appendChild(node);
     });
   }
@@ -979,6 +979,7 @@ function showPop(info){
 }
 function hidePop(){ selPop.classList.remove('show'); pendingSel = null; hideRefs(); }
 document.addEventListener('mouseup', e => {
+  if (e.button === 2 || e.ctrlKey) return;   // right-click is handled by contextmenu
   if (e.target instanceof Element && e.target.closest('#selPop,#refPop')) return;
   setTimeout(() => {
     const info = getSelInfo();
@@ -1132,6 +1133,25 @@ function openChild(childId){
   w.focus = depthOf(w, c);
   renderStage(); scrollToCard(childId, true); save();
 }
+
+/* right-click on an already-explained term: open references straight away */
+stage.addEventListener('contextmenu', e => {
+  const mk = e.target.closest('mark.term');
+  if (!mk || !mk.closest('.panel.focused')) return;
+  const c = ws().threads[mk.dataset.child]; if (!c) return;
+  e.preventDefault();
+  getSelection().removeAllRanges();
+  const short = c.term.length > 14 ? c.term.slice(0, 14) + '…' : c.term;
+  pendingSel = {term:c.term, rawTerm:c.rawTerm || c.term, context:c.context || '', existing:c.id};
+  selBtn.innerHTML = `↪ 查看「${esc(short)}」的解析`;
+  const r = mk.getBoundingClientRect(); let top = r.top - 44, below = false;
+  if (top < 60){ top = r.bottom + 10; below = true; }
+  selPop.style.left = Math.max(80, Math.min(innerWidth - 80, r.left + r.width / 2)) + 'px';
+  selPop.style.top = top + 'px';
+  selPop.classList.toggle('below', below);
+  selPop.classList.remove('show'); void selPop.offsetWidth; selPop.classList.add('show');
+  openRefs(pendingSel);
+});
 
 /* clicks inside stage: marks + activating a card */
 stage.addEventListener('click', e => {
