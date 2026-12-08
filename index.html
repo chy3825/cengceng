@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f0eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>层层 · 学习助理</title>
 <!-- 本地库（和本文件放在同一个文件夹的 lib 目录里）；如果缺失，会自动改用网络 CDN -->
 <link rel="stylesheet" href="lib/katex/katex.min.css">
@@ -24,7 +26,8 @@
 html,body{margin:0;height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.75;overflow:hidden;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
-#app{display:flex;height:100vh}
+#app{display:flex;height:100vh;height:100dvh}
+#scrim{display:none}
 
 /* ---------- sidebar ---------- */
 #sidebar{width:264px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px 10px;transition:margin-left .4s var(--ease);z-index:5}
@@ -70,7 +73,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 .hint{font-size:12px;color:var(--faint);white-space:nowrap}
 
 /* ---------- stage & panels ---------- */
-#stage{flex:1;position:relative;overflow:hidden}
+#stage{flex:1;position:relative;overflow:hidden;z-index:0}
 .panel{position:absolute;top:6px;left:0;height:calc(100% - 22px);background:var(--panel);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;transform-origin:0 50%;
   transition:transform .6s var(--ease),opacity .5s ease,box-shadow .5s ease,filter .5s ease;box-shadow:0 6px 24px -12px rgba(30,40,35,.25);will-change:transform}
 .panel.notrans{transition:none!important}
@@ -187,7 +190,7 @@ mark.term:hover{background:var(--hl)}
 @keyframes pop{from{opacity:0;transform:translate(-50%,4px)}}
 #selPop button{background:var(--ink);color:#fff;padding:6px 12px;border-radius:9px;font-size:13px;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:6px}
 #selPop button:hover{background:#000}
-#selPop::after{content:"";position:absolute;left:50%;top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:var(--ink)}
+#selPop::after{content:"";position:absolute;left:calc(50% + var(--arrow,0px));top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:var(--ink)}
 #selPop.below::after{top:auto;bottom:100%;border-top-color:transparent;border-bottom-color:var(--ink)}
 
 /* ---------- dialog ---------- */
@@ -260,12 +263,41 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
 .ref-state{font-size:12px;color:var(--faint);padding:4px 0}
 .ref-foot{font-size:11px;color:var(--faint);padding:8px 16px 10px;border-top:1px solid var(--line);line-height:1.5}
 
+/* ---------- mobile ---------- */
+@media (max-width:700px){
+  body{font-size:15px}
+  #sidebar{position:fixed;left:0;top:0;bottom:0;z-index:60;width:280px;box-shadow:12px 0 40px rgba(0,0,0,.18);padding-top:calc(14px + env(safe-area-inset-top))}
+  #app.sb-collapsed #sidebar{margin-left:-290px;box-shadow:none}
+  #scrim{display:block;position:fixed;inset:0;background:rgba(20,25,22,.32);z-index:55;opacity:1;transition:opacity .3s}
+  #app.sb-collapsed #scrim{opacity:0;pointer-events:none}
+  #topbar{height:48px;padding:0 8px;padding-top:env(safe-area-inset-top);box-sizing:content-box}
+  .hint,.nav-btns{display:none}
+  .crumb{max-width:140px;font-size:12.5px;padding:3px 9px}
+  .panel{top:2px;height:calc(100% - 10px);border-radius:14px}
+  .panel-head{height:42px;padding:0 14px}
+  .card.root .msgs{padding:12px 16px 6px}
+  .card.root .composer{padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
+  .deck .card.child{left:8px;right:8px}
+  .card.child .msgs{padding:4px 14px}
+  .card-src{margin:0 12px 4px 14px}
+  .cbox textarea{font-size:16px}           /* stops iOS zooming into the input */
+  .msg.user .md{max-width:90%}
+  .welcome{margin-top:3vh}
+  .welcome h1{font-size:23px}
+  .welcome .how{gap:6px}
+  .welcome .how div{min-width:0;padding:8px 10px}
+  #refPop{border-radius:16px 16px 12px 12px}
+  #selPop button{padding:8px 12px;font-size:14px}
+  .md table{font-size:.88em}
+}
+
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:8px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:all .3s var(--ease);z-index:2000;max-width:80vw}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 </head>
 <body>
 <div id="app">
+  <div id="scrim"></div>
   <aside id="sidebar">
     <div class="sb-head">
       <div class="logo"><span class="glyph"></span>层层</div>
@@ -599,10 +631,10 @@ function switchDeck(layer, delta){
 
 function layout(){
   const w = ws(); if (!w) return;
-  const W = stage.clientWidth, f = w.focus, single = panels.length === 1;
-  const fw = single ? Math.min(900, W - 48) : (W < 820 ? W - 76 : Math.min(860, Math.max(540, W * 0.58)));
-  const fx = (W - fw) / 2;
-  const xl1 = Math.min(24, fx - 44), xr1 = Math.min(fx + fw + 22, W - 60);
+  const W = stage.clientWidth, f = w.focus, single = panels.length === 1, mobile = W < 700;
+  const fw = mobile ? (single ? W - 16 : W - 30) : single ? Math.min(900, W - 48) : (W < 820 ? W - 76 : Math.min(860, Math.max(540, W * 0.58)));
+  const fx = mobile ? (single ? 8 : 15) : (W - fw) / 2;
+  const xl1 = mobile ? 5 : Math.min(24, fx - 44), xr1 = mobile ? W - 11 : Math.min(fx + fw + 22, W - 60);
   panels.forEach((p, i) => {
     const d = i - f; let x, s, o, z;
     if (d === 0)       { x = fx; s = 1; o = 1; z = 100; }
@@ -612,6 +644,7 @@ function layout(){
     else if (d === 1)  { x = xr1; s = .9; o = 1; z = 90; }
     else if (d === 2)  { x = Math.max(xr1 + 40, W - 20); s = .82; o = 1; z = 91; }
     else               { x = W + 40; s = .75; o = 0; z = 60 - d; }
+    if (mobile && Math.abs(d) >= 2) o = 0;
     p.style.width = fw + 'px';
     p.style.transform = `translateX(${x}px) scale(${s})`;
     p.style.opacity = o; p.style.zIndex = z;
@@ -769,7 +802,7 @@ function welcomeEl(){
   const P = PROVIDERS[settings.active], cfg = settings.providers[settings.active] || {};
   const needKey = P.type !== 'demo' && !(cfg.key || '').trim();
   d.innerHTML = `<h1>今天想弄懂什么？</h1>
-    <p>先问一个问题。回答里遇到看不懂的词，<b>用鼠标选中它，点「解析」</b>，右边会展开新的一层专门讲这个词；讲解里还有不懂的，就继续选、继续往右剥。</p>
+    <p>先问一个问题。回答里遇到看不懂的词，<b>选中它（手机上长按），点「解析」</b>，右边会展开新的一层专门讲这个词；讲解里还有不懂的，就继续选、继续往右剥。</p>
     <div class="how"><div><b>① 提问</b>在主线里问你的大问题</div><div><b>② 选词解析</b>不懂的词选中 → 解析</div><div><b>③ 层层深入</b>点左右两侧的层来回切换</div></div>
     <div class="examples"></div>
     ${needKey ? `<div class="keywarn">还没有填写 ${esc(P.name)} 的 API Key。<button data-act="settings">去设置</button>，或者 <button data-act="demo">先用演示模式体验</button>。</div>` : ''}`;
@@ -944,6 +977,20 @@ async function* demoStream(system, messages, signal){
 
 /* ---------------- selection → 解析 ---------------- */
 const selPop = $('#selPop'), selBtn = $('#selBtn');
+let lastPointer = 'mouse';
+document.addEventListener('pointerdown', e => { lastPointer = e.pointerType || 'mouse'; }, true);
+/* touch: text is selected by long-press, which fires no mouseup, so follow the selection itself */
+let selTimer;
+document.addEventListener('selectionchange', () => {
+  if (lastPointer !== 'touch') return;
+  clearTimeout(selTimer);
+  selTimer = setTimeout(() => {
+    const info = getSelInfo();
+    if (!info){ if (!refPop.classList.contains('show')) hidePop(); return; }
+    if (info.term.length > 60) return;
+    showPop(info);
+  }, 350);
+});
 let pendingSel = null;
 function fragText(f){ return f.textContent; }
 function getSelInfo(){
@@ -971,11 +1018,17 @@ function showPop(info){
   selBtn.innerHTML = ex ? `↪ 查看「${esc(short)}」的解析` : `🔍 解析「${esc(short)}」`;
   pendingSel.existing = ex?.childId;
   const r = info.rect; let top = r.top - 44, below = false;
-  if (top < 60){ top = r.bottom + 10; below = true; }
-  selPop.style.left = Math.max(80, Math.min(innerWidth - 80, r.left + r.width / 2)) + 'px';
+  if (top < 60 || lastPointer === 'touch'){ top = r.bottom + (lastPointer === 'touch' ? 14 : 10); below = true; }
+  placeSelPop(r, top, below);
+}
+function placeSelPop(r, top, below){
   selPop.style.top = top + 'px';
   selPop.classList.toggle('below', below);
   selPop.classList.remove('show'); void selPop.offsetWidth; selPop.classList.add('show');
+  const half = selPop.offsetWidth / 2, cx = r.left + r.width / 2;
+  const x = Math.max(half + 8, Math.min(innerWidth - half - 8, cx));
+  selPop.style.left = x + 'px';
+  selPop.style.setProperty('--arrow', (cx - x) + 'px');
 }
 function hidePop(){ selPop.classList.remove('show'); pendingSel = null; hideRefs(); }
 document.addEventListener('mouseup', e => {
@@ -1004,6 +1057,11 @@ let refSeq = 0;
 const enCache = new Map();
 function hideRefs(){ refPop.classList.remove('show'); $('#refBtn').classList.remove('on'); refSeq++; }
 function placeRefs(){
+  if (innerWidth < 700){
+    Object.assign(refPop.style, {left:'8px', right:'8px', width:'auto', top:'auto', bottom:'calc(8px + env(safe-area-inset-bottom))', maxHeight:'72vh'});
+    return;
+  }
+  Object.assign(refPop.style, {right:'', width:'', bottom:'', maxHeight:''});
   const sp = selPop.getBoundingClientRect(), W = 400, M = 12;
   const w = Math.min(W, innerWidth - 24);
   let left = sp.right + 10, top = sp.top;
@@ -1146,10 +1204,7 @@ stage.addEventListener('contextmenu', e => {
   selBtn.innerHTML = `↪ 查看「${esc(short)}」的解析`;
   const r = mk.getBoundingClientRect(); let top = r.top - 44, below = false;
   if (top < 60){ top = r.bottom + 10; below = true; }
-  selPop.style.left = Math.max(80, Math.min(innerWidth - 80, r.left + r.width / 2)) + 'px';
-  selPop.style.top = top + 'px';
-  selPop.classList.toggle('below', below);
-  selPop.classList.remove('show'); void selPop.offsetWidth; selPop.classList.add('show');
+  placeSelPop(r, top, below);
   openRefs(pendingSel);
 });
 
@@ -1176,6 +1231,29 @@ stage.addEventListener('wheel', e => {
   wheelAcc += e.deltaX;
   if (Math.abs(wheelAcc) > 90){ setFocus(ws().focus + (wheelAcc > 0 ? 1 : -1)); wheelAcc = 0; wheelLock = Date.now() + 650; }
 }, {passive:false});
+let tStart = null;
+stage.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1) { tStart = null; return; }
+  const t = e.touches[0], card = e.target.closest('.panel.focused .deck .card.child');
+  let atTop = true, atBot = true, inActive = false;
+  if (card && !card.classList.contains('peek')){
+    const sc = card.querySelector('.card-body'); inActive = true;
+    atTop = sc.scrollTop <= 0; atBot = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+  }
+  tStart = {x:t.clientX, y:t.clientY, time:Date.now(), atTop, atBot, inDeck:!!e.target.closest('.panel.focused .deck'), inActive};
+}, {passive:true});
+stage.addEventListener('touchend', e => {
+  if (!tStart) return;
+  const t = e.changedTouches[0], dx = t.clientX - tStart.x, dy = t.clientY - tStart.y, dt = Date.now() - tStart.time, s0 = tStart;
+  tStart = null;
+  if (dt > 700 || String(getSelection()).trim()) return;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6){ setFocus(ws().focus + (dx < 0 ? 1 : -1)); return; }
+  if (s0.inDeck && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.6){
+    if (dy > 0 && s0.atTop) switchDeck(ws().focus, -1);
+    else if (dy < 0 && s0.atBot) switchDeck(ws().focus, 1);
+  }
+}, {passive:true});
+
 let vAcc = 0, vLock = 0, vLast = 0;
 stage.addEventListener('wheel', e => {
   if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
@@ -1229,6 +1307,7 @@ function renderWsList(){
   });
 }
 function switchWs(id){
+  if (isPhone()) app.classList.add('sb-collapsed');
   if (store.currentId === id) return;
   store.currentId = id; save(); resetStage(); renderStage({instant:true});
 }
@@ -1246,12 +1325,15 @@ function deleteWs(id){
   save();
 }
 $('#newBtn').onclick = () => {
+  if (isPhone()) app.classList.add('sb-collapsed');
   const before = store.currentId; const w = newWorkspace();
   if (w.id !== before){ resetStage(); renderStage({instant:true}); }
   setTimeout(() => cardEl(w.threads[w.rootId]).querySelector('textarea').focus(), 50);
 };
-function setSidebar(c){ store.sidebarCollapsed = c; app.classList.toggle('sb-collapsed', c); save(); }
+function setSidebar(c){ app.classList.toggle('sb-collapsed', c); if (!isPhone()){ store.sidebarCollapsed = c; save(); } }
 $('#sbCollapse').onclick = () => setSidebar(true);
+$('#scrim').onclick = () => setSidebar(true);
+const isPhone = () => innerWidth < 700;
 $('#sbOpen').onclick = () => setSidebar(false);
 $('#sidebar').addEventListener('transitionend', layout);
 
@@ -1340,7 +1422,7 @@ addEventListener('resize', () => { if (refPop.classList.contains('show')) placeR
 
 /* ---------------- boot ---------------- */
 if (!ws()){ if (store.workspaces.length) store.currentId = store.workspaces[0].id; else newWorkspace(); }
-app.classList.toggle('sb-collapsed', !!store.sidebarCollapsed);
+app.classList.toggle('sb-collapsed', !!store.sidebarCollapsed || innerWidth < 700);
 updateBadge();
 renderStage({instant:true});
 </script>
