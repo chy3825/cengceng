@@ -19,7 +19,7 @@
 - **找资料**：选中文字后点「📚 找资料」，旁边弹出相关链接：维基百科条目、OpenAlex 学术文献（按被引次数排序），以及维基百科、百度百科、Google 学术、arXiv、B站等搜索入口。所有链接都来自实时检索，不是 AI 编的
 - **标记跳转**：解析过的词会被高亮，点它直接跳到对应的解释；右击它直接打开「找资料」
 - **工作区**：左侧列表里的每个会话都是一整棵概念树，会自动保存
-- **学习地图**：一键把整棵概念树变成思维导图（点节点可跳回对应层）和一份带目录的学习笔记；可导出导图图片、Markdown（能导入 Obsidian / Notion / XMind）或打印成 PDF
+- **学习地图**：一键把整棵概念树变成思维导图（点节点可跳回对应层）和一份带目录的学习笔记；可导出导图图片、笔记长图（手机上最方便）、Markdown（能导入 Obsidian / Notion / XMind）或打印成 PDF
 - **多模型**：DeepSeek、通义千问、Kimi、智谱 GLM、OpenAI、Claude、Gemini，以及任意 OpenAI 兼容接口
 - **解释风格**：零基础 / 入门 / 进阶
 - **手机也能用**：长按选词解析，左右滑动切换层，上下滑动切换卡片，找资料从底部弹出
@@ -62,6 +62,7 @@
 - [marked](https://github.com/markedjs/marked)：Markdown 渲染（MIT）
 - [DOMPurify](https://github.com/cure53/DOMPurify)：HTML 安全过滤（Apache-2.0 / MPL-2.0）
 - [KaTeX](https://github.com/KaTeX/KaTeX)：数学公式渲染（MIT）
+- [html2canvas](https://github.com/niklasvh/html2canvas)：生成笔记长图（MIT）
 
 ## License
 

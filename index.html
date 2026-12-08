@@ -322,6 +322,22 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
 .notes-toc ul{margin:0;padding-left:1.3em}
 .notes-toc a{color:var(--accent);text-decoration:none}
 .notes-sec{margin:28px 0 0;padding-top:4px}
+.notes-paper .md{font-size:14.5px}
+.notes-paper .md h1,.notes-paper .md h2,.notes-paper .md h3,.notes-paper .md h4,.notes-paper .md h5{font-size:14.5px;font-weight:700;color:var(--ink);margin:.9em 0 .15em;border:none;padding:0}
+.notes-part{font-size:13px;font-weight:700;color:var(--faint);letter-spacing:2px;margin:36px 0 4px;display:flex;align-items:center;gap:10px}
+.notes-part::after{content:"";flex:1;height:1px;background:var(--line)}
+.nsec{margin:18px 0 0;padding:2px 0 6px 16px;border-left:3px solid var(--c);position:relative}
+.nsec .nsec{margin-top:16px}
+.nsub{margin-left:2px}
+.nsec-head{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+.nsec-head h3{margin:0;font-size:18px;line-height:1.4;color:var(--c)}
+.nsec .nsec .nsec-head h3{font-size:16.5px}
+.nsec .nsec .nsec .nsec-head h3{font-size:15.5px}
+.nbadge{flex:none;font-size:11px;font-weight:700;color:#fff;background:var(--c);border-radius:99px;padding:1px 8px;line-height:1.6}
+.nsec>.notes-path{margin:0 0 6px}
+.nsec>.notes-src{margin:4px 0 8px}
+.nbody{padding:2px 0}
+.nsec .notes-q{color:var(--c)}
 .notes-sec>h2,.notes-sec>h3,.notes-sec>h4,.notes-sec>h5,.notes-sec>h6{margin:0 0 4px;color:var(--ink)}
 .notes-sec>h2{font-size:20px;border-bottom:2px solid var(--accent-soft);padding-bottom:6px}
 .notes-path{font-size:12px;color:var(--faint);margin-bottom:8px}
@@ -334,6 +350,9 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
   .map-btn .label{display:none}
   .notes-paper{padding:22px 18px;border-radius:12px}
   .notes-view{padding:12px 8px 40px}
+  .nsec{padding-left:10px}
+  .nsub{margin-left:0}
+  .nsec-head h3{font-size:16.5px}
 }
 @media print{
   html,body{height:auto!important;overflow:visible!important;background:#fff!important}
@@ -396,6 +415,7 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
     <div class="map-actions">
       <button class="btn small" id="exPng" title="把思维导图存成图片">⬇ 导图图片</button>
       <button class="btn small" id="exMd" title="Markdown 笔记：可导入 Obsidian / Notion / XMind">⬇ Markdown</button>
+      <button class="btn small" id="exImg" title="把学习笔记存成一张长图，适合手机保存和分享">⬇ 笔记长图</button>
       <button class="btn small" id="exPdf" title="打印，或在打印窗口里选「存储为 PDF」">🖨 打印 / PDF</button>
       <button class="icon-btn" id="mapClose" title="关闭 (Esc)">×</button>
     </div>
@@ -1613,13 +1633,17 @@ function notesHtml(w){
     <div class="notes-meta">层层 · 学习笔记 · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${flat.length} 个概念</div>`;
   if (flat.length) h += `<div class="notes-toc"><b>概念地图</b>${toc(tree)}</div>`;
   h += `<div class="notes-sec"><h2>主线</h2>${conv(root)}</div>`;
-  flat.forEach(({n, path}) => {
-    const lv = Math.min(n.depth + 2, 6), t = n.t;
-    h += `<div class="notes-sec" id="note-${n.id}"><h${lv}>${esc(n.title)}</h${lv}>
-      <div class="notes-path">主线 › ${[...path, n.title].map(esc).join(' › ')}</div>
+  const sec = (n, path) => {
+    const t = n.t, col = DEPTH_COLORS[n.depth % DEPTH_COLORS.length], p = [...path, n.title];
+    return `<section class="nsec" id="note-${n.id}" style="--c:${col}">
+      <div class="nsec-head"><span class="nbadge">第 ${n.depth} 层</span><h3>${esc(n.title)}</h3></div>
+      <div class="notes-path">主线 › ${p.map(esc).join(' › ')}</div>
       ${t.context ? `<div class="notes-src">${srcHtml(t).replace('<span class="src-label">原文</span>', '原文：')}</div>` : ''}
-      ${conv(t)}</div>`;
-  });
+      <div class="nbody">${conv(t)}</div>
+      ${n.children.length ? `<div class="nsub">${n.children.map(c => sec(c, p)).join('')}</div>` : ''}
+    </section>`;
+  };
+  if (tree.children.length) h += `<div class="notes-part">概念解析</div>` + tree.children.map(c => sec(c, [])).join('');
   return h + '</div>';
 }
 function notesMarkdown(w){
@@ -1703,7 +1727,34 @@ $('#exPng').onclick = () => {
   img.onerror = () => toast('导出图片失败，可以截图保存');
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
 };
+function loadScript(srcs){
+  return new Promise((res, rej) => {
+    const next = i => {
+      if (i >= srcs.length) return rej(new Error('load failed'));
+      const sc = document.createElement('script'); sc.src = srcs[i];
+      sc.onload = res; sc.onerror = () => { sc.remove(); next(i + 1); };
+      document.head.appendChild(sc);
+    };
+    next(0);
+  });
+}
+$('#exImg').onclick = async () => {
+  const w = ws(), btn = $('#exImg');
+  setMapTab('notes');
+  btn.disabled = true; btn.textContent = '生成中…';
+  try {
+    if (!window.html2canvas) await loadScript(['lib/html2canvas.min.js', 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js']);
+    const paper = notesView.querySelector('.notes-paper');
+    const area = paper.offsetWidth * paper.offsetHeight;
+    const scale = Math.min(2, Math.sqrt(15e6 / area));          // stay under mobile canvas limits
+    if (scale < .55){ toast('笔记太长了，长图会看不清，建议导出 Markdown 或 PDF'); return; }
+    const canvas = await html2canvas(paper, {scale, backgroundColor:'#ffffff', useCORS:true, logging:false});
+    canvas.toBlob(b => { if (b){ download(`${safeName(w.title)}-学习笔记.png`, b); toast('笔记长图已导出'); } else toast('导出失败'); }, 'image/png');
+  } catch(e){ toast('生成长图失败：' + (e.message || e)); }
+  finally { btn.disabled = false; btn.textContent = '⬇ 笔记长图'; }
+};
 $('#exPdf').onclick = () => {
+  if (/MicroMessenger|QQ\//i.test(navigator.userAgent)){ toast('微信 / QQ 里不支持打印，请用「笔记长图」，或在浏览器中打开'); return; }
   setMapTab('notes');
   document.body.classList.add('print-notes');
   setTimeout(() => window.print(), 60);
