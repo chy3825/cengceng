@@ -236,6 +236,15 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
 .panel[data-layer="0"] .deck-nav{display:none}
 .data-row{display:flex;align-items:center;gap:6px;margin:4px 0 14px;padding:10px 12px;background:#f7f5f0;border-radius:10px;font-size:13px;color:var(--muted)}
 .data-row span{flex:1;min-width:0}
+.fs-row{display:block;margin:4px 0 8px;padding:10px 12px;background:#eef4f1;border:1px solid #d6e6df;border-radius:10px;font-size:13px;color:var(--muted)}
+.fs-row .fs-top{display:flex;align-items:center;gap:6px}
+.fs-row .fs-top b{flex:1;min-width:0;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fs-row small{display:block;margin-top:4px;color:var(--faint);font-size:12px;line-height:1.5}
+#fsStatus{display:flex;align-items:center;gap:6px;width:100%;padding:6px 10px;margin-top:2px;border-radius:8px;font-size:12px;color:var(--faint);text-align:left}
+#fsStatus:hover{background:rgba(0,0,0,.05);color:var(--ink)}
+#fsStatus span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#fsStatus.warn{color:#9a6a12;background:#fff3d6}
+#fsStatus.on{color:var(--accent)}
 .data-row .btn{white-space:nowrap;flex:none}
 .dlg input[hidden]{display:none}
 .btn.small{padding:4px 10px;font-size:13px}
@@ -383,6 +392,7 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
     <div class="sb-foot">
       <button id="settingsBtn">⚙︎ <span>设置 · 模型与 API Key</span></button>
       <span id="modelBadge"></span>
+      <button id="fsStatus" style="display:none"></button>
     </div>
   </aside>
   <main id="main">
@@ -461,7 +471,13 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
         <input id="sTemp" type="range" min="0" max="1.5" step="0.1">
       </label>
     </div>
-    <div class="data-row"><span>学习记录只保存在这个浏览器里</span>
+    <div class="fs-row" id="fsRow">
+      <div class="fs-top"><span>📁</span><b id="fsRowText">本地文件夹</b>
+        <button type="button" class="btn small" id="fsPick">选择文件夹</button>
+        <button type="button" class="btn small" id="fsOff" style="display:none">断开</button></div>
+      <small id="fsRowHint"></small>
+    </div>
+    <div class="data-row"><span id="dataRowText">学习记录保存在这个浏览器里</span>
       <button type="button" class="btn small" id="dExport">导出</button>
       <button type="button" class="btn small" id="dImport">导入</button>
       <button type="button" class="btn small danger" id="dClear">清空</button>
@@ -512,7 +528,8 @@ function save(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try { localStorage.setItem(LS_DATA, JSON.stringify(store)); }
-    catch(e){ toast('保存失败：' + e.message); }
+    catch(e){ if (fsState !== 'on') toast('保存失败：' + e.message); }
+    scheduleFolderWrite();
   }, 300);
 }
 function saveSettings(){ try { localStorage.setItem(LS_SET, JSON.stringify(settings)); } catch {} }
@@ -1411,6 +1428,7 @@ function deleteWs(id){
   if (!confirm(`删除「${w.title}」整个学习工作区？里面的所有解析都会被删除。`)) return;
   Object.keys(w.threads).forEach(tid => running.get(tid)?.abort());
   store.workspaces = store.workspaces.filter(x => x.id !== id);
+  store.deletedIds = [...(store.deletedIds || []), id].slice(-500);
   if (store.currentId === id){
     store.currentId = store.workspaces[0]?.id || null;
     if (!store.currentId) newWorkspace();
@@ -1502,8 +1520,9 @@ $('#dFile').onchange = async e => {
   } catch(err){ toast('导入失败：' + err.message); }
 };
 $('#dClear').onclick = () => {
-  if (!confirm('清空这个浏览器里的全部学习记录？此操作无法撤销（API Key 设置会保留）。')) return;
+  if (!confirm(fsState === 'on' ? '清空全部学习记录？本地文件夹里的数据和自动生成的笔记也会一起清空，无法撤销（API Key 设置会保留）。' : '清空这个浏览器里的全部学习记录？此操作无法撤销（API Key 设置会保留）。')) return;
   running.forEach(c => c.abort());
+  store.deletedIds = [...(store.deletedIds || []), ...store.workspaces.map(w => w.id)].slice(-500);
   store.workspaces = []; store.currentId = null;
   newWorkspace(); resetStage(); renderStage({instant:true}); dlg.close(); toast('已清空');
 };
@@ -1762,6 +1781,157 @@ $('#exPdf').onclick = () => {
 addEventListener('afterprint', () => document.body.classList.remove('print-notes'));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && mapOverlay.classList.contains('show')) closeMap(); });
 
+/* ---------------- 本地文件夹存储（File System Access API，电脑版 Chrome / Edge） ---------------- */
+const FS_OK = typeof window.showDirectoryPicker === 'function';
+const DATA_FILE = 'cengceng-data.json', NOTES_DIR = '学习笔记';
+let dirHandle = null, fsState = 'off';          // off | need-permission | on
+let fsTimer = null, fsWriting = false, fsAgain = false;
+const notesStamp = new Map();                   // workspace id -> updatedAt already written
+
+function idb(){ return new Promise((res, rej) => { const r = indexedDB.open('cengceng', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function kvGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch { return null; } }
+async function kvSet(k, v){ try { const db = await idb(); await new Promise(res => { const tx = db.transaction('kv', 'readwrite'); const st = tx.objectStore('kv'); v === undefined ? st.delete(k) : st.put(v, k); tx.oncomplete = res; tx.onerror = res; }); } catch {} }
+
+async function writeText(dir, name, text){
+  const fh = await dir.getFileHandle(name, {create:true});
+  const wr = await fh.createWritable(); await wr.write(text); await wr.close();
+}
+async function readJSON(dir, name){
+  try { const fh = await dir.getFileHandle(name); return JSON.parse(await (await fh.getFile()).text()); }
+  catch { return null; }
+}
+/* merge folder data into the browser copy: newer workspace wins, deletions are remembered */
+function mergeData(remote){
+  if (!remote || !Array.isArray(remote.workspaces)) return false;
+  const dead = new Set([...(store.deletedIds || []), ...(remote.deletedIds || [])]);
+  store.deletedIds = [...dead].slice(-500);
+  let changed = false;
+  const before = store.workspaces.length;
+  store.workspaces = store.workspaces.filter(w => !dead.has(w.id));
+  if (store.workspaces.length !== before) changed = true;
+  remote.workspaces.forEach(rw => {
+    if (!rw || !rw.id || !rw.threads || dead.has(rw.id)) return;
+    const i = store.workspaces.findIndex(w => w.id === rw.id);
+    if (i < 0){ store.workspaces.push(rw); changed = true; }
+    else if ((rw.updatedAt || 0) > (store.workspaces[i].updatedAt || 0)){ store.workspaces[i] = rw; changed = true; }
+  });
+  // drop the empty "新的学习" placeholder if the folder brought real work
+  if (changed){
+    const empties = store.workspaces.filter(w => !w.threads[w.rootId]?.messages.length);
+    if (store.workspaces.length > empties.length && empties.length) store.workspaces = store.workspaces.filter(w => !empties.includes(w));
+    if (!store.workspaces.length) newWorkspace();
+    if (!ws()) store.currentId = [...store.workspaces].sort((a, b) => b.updatedAt - a.updatedAt)[0].id;
+  }
+  return changed;
+}
+async function useFolder(h, fresh){
+  dirHandle = h;
+  const remote = await readJSON(h, DATA_FILE);
+  const data = remote && (remote.data || remote);
+  const changed = mergeData(data);
+  fsState = 'on'; notesStamp.clear();
+  if (data && data.noteFiles) fsNoteFiles = data.noteFiles;
+  if (changed){
+    try { localStorage.setItem(LS_DATA, JSON.stringify(store)); } catch {}
+    resetStage(); renderStage({instant:true});
+  }
+  updateFsUI();
+  await writeFolderNow();
+  if (fresh) toast(data ? `已连接「${h.name}」，读取并合并了 ${data.workspaces?.length || 0} 个工作区` : `已连接「${h.name}」，之后会自动保存到这里`);
+}
+let fsNoteFiles = {};                            // workspace id -> markdown file name
+async function writeFolderNow(){
+  if (fsState !== 'on' || !dirHandle) return;
+  if (fsWriting){ fsAgain = true; return; }
+  fsWriting = true;
+  try {
+    // notes: one Markdown file per workspace that has content
+    const nd = await dirHandle.getDirectoryHandle(NOTES_DIR, {create:true});
+    const keep = {};
+    for (const w of store.workspaces){
+      if (!w.threads[w.rootId]?.messages.length) continue;
+      const name = `${safeName(w.title)}-${w.id.slice(0, 4)}.md`;
+      keep[w.id] = name;
+      if (fsNoteFiles[w.id] === name && notesStamp.get(w.id) === w.updatedAt) continue;
+      await writeText(nd, name, notesMarkdown(w));
+      notesStamp.set(w.id, w.updatedAt);
+    }
+    for (const [id, name] of Object.entries(fsNoteFiles)){
+      if (keep[id] !== name){ try { await nd.removeEntry(name); } catch {} }
+    }
+    fsNoteFiles = keep;
+    await writeText(dirHandle, DATA_FILE, JSON.stringify({app:'cengceng', version:1, savedAt:new Date().toISOString(),
+      data:{workspaces:store.workspaces, deletedIds:store.deletedIds || [], noteFiles:fsNoteFiles}}));
+  } catch(e){
+    if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')){ fsState = 'need-permission'; updateFsUI(); }
+    else { console.warn('folder save failed', e); toast('保存到本地文件夹失败：' + (e.message || e)); }
+  } finally {
+    fsWriting = false;
+    if (fsAgain){ fsAgain = false; scheduleFolderWrite(); }
+  }
+}
+function scheduleFolderWrite(){
+  if (fsState !== 'on') return;
+  clearTimeout(fsTimer); fsTimer = setTimeout(writeFolderNow, 1200);
+}
+async function pickFolder(){
+  if (!FS_OK){ toast('当前浏览器不支持，请用电脑上的 Chrome 或 Edge'); return; }
+  try {
+    const h = await window.showDirectoryPicker({id:'cengceng', mode:'readwrite'});
+    await kvSet('dir', h);
+    await useFolder(h, true);
+  } catch(e){ if (e.name !== 'AbortError') toast('无法使用这个文件夹：' + (e.message || e)); }
+}
+async function reconnectFolder(){
+  if (!dirHandle) return pickFolder();
+  try {
+    const p = await dirHandle.requestPermission({mode:'readwrite'});
+    if (p === 'granted') await useFolder(dirHandle, true);
+    else toast('没有获得文件夹权限，记录暂时只存在浏览器里');
+  } catch(e){ toast('重新连接失败：' + (e.message || e)); }
+}
+async function disconnectFolder(){
+  if (!confirm('断开本地文件夹？文件夹里已经保存的内容不会被删除，之后的记录只存在浏览器里。')) return;
+  await kvSet('dir', undefined); dirHandle = null; fsState = 'off'; updateFsUI(); toast('已断开本地文件夹');
+}
+function updateFsUI(){
+  const st = $('#fsStatus'), name = dirHandle?.name || '';
+  if (!FS_OK){ st.style.display = 'none'; }
+  else {
+    st.style.display = '';
+    st.className = fsState === 'on' ? 'on' : fsState === 'need-permission' ? 'warn' : '';
+    st.innerHTML = fsState === 'on' ? `📁 <span>自动保存到「${esc(name)}」</span>`
+      : fsState === 'need-permission' ? `⚠️ <span>点这里重新连接「${esc(name)}」</span>`
+      : `📁 <span>保存到本地文件夹…</span>`;
+    st.title = fsState === 'on' ? '学习记录正自动保存到本地文件夹（点击可在设置里更换）' : '';
+  }
+  // settings dialog row
+  $('#fsRowText').textContent = !FS_OK ? '本地文件夹：当前浏览器不支持'
+    : fsState === 'on' ? `已连接「${name}」` : fsState === 'need-permission' ? `「${name}」需要重新授权` : '保存到本地文件夹';
+  $('#fsPick').style.display = FS_OK ? '' : 'none';
+  $('#fsPick').textContent = fsState === 'need-permission' ? '重新授权' : fsState === 'on' ? '更换' : '选择文件夹';
+  $('#fsOff').style.display = fsState === 'off' ? 'none' : '';
+  $('#fsRowHint').textContent = !FS_OK
+    ? '需要电脑上的 Chrome 或 Edge。现在学习记录保存在浏览器里，可以用下方「导出」备份。'
+    : fsState === 'on' ? `对话会自动保存到这个文件夹：${DATA_FILE}（完整数据）和「${NOTES_DIR}」里每个工作区的 Markdown 笔记。换电脑或浏览器时选同一个文件夹即可接着用。API Key 不会写进文件夹。`
+    : '选一个文件夹（比如在「层层」文件夹里新建一个「学习记录」），之后的对话会自动保存进去，并为每个工作区生成 Markdown 笔记。';
+  $('#dataRowText').textContent = fsState === 'on' ? '浏览器里也保留一份缓存' : '学习记录保存在这个浏览器里';
+}
+$('#fsPick').onclick = () => fsState === 'need-permission' ? reconnectFolder() : pickFolder();
+$('#fsOff').onclick = disconnectFolder;
+$('#fsStatus').onclick = () => fsState === 'need-permission' ? reconnectFolder() : openSettings();
+async function initFolder(){
+  updateFsUI();
+  if (!FS_OK) return;
+  const h = await kvGet('dir'); if (!h) return;
+  dirHandle = h;
+  try {
+    const p = await h.queryPermission({mode:'readwrite'});
+    if (p === 'granted') await useFolder(h, false);
+    else { fsState = 'need-permission'; updateFsUI(); }
+  } catch { fsState = 'need-permission'; updateFsUI(); }
+}
+
 /* ---------------- misc ---------------- */
 let toastTimer;
 function toast(s){ const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400); }
@@ -1773,6 +1943,7 @@ if (!ws()){ if (store.workspaces.length) store.currentId = store.workspaces[0].i
 app.classList.toggle('sb-collapsed', !!store.sidebarCollapsed || innerWidth < 700);
 updateBadge();
 renderStage({instant:true});
+initFolder();
 </script>
 </body>
 </html>
