@@ -291,6 +291,61 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
   .md table{font-size:.88em}
 }
 
+/* ---------- 学习地图 overlay ---------- */
+.map-btn{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);font-size:13px;font-weight:600;white-space:nowrap}
+.map-btn:hover{border-color:var(--accent);color:var(--accent)}
+#mapOverlay{position:fixed;inset:0;z-index:500;background:var(--bg);display:none;flex-direction:column}
+#mapOverlay.show{display:flex;animation:refin .25s var(--ease)}
+.map-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid var(--line);flex-wrap:wrap}
+.map-head h2{margin:0 8px 0 0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:32vw}
+.map-tabs{display:flex;background:#e7e4dc;border-radius:10px;padding:3px}
+.map-tabs button{padding:4px 14px;border-radius:8px;font-size:13px;color:var(--muted)}
+.map-tabs button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.map-actions{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.map-body{flex:1;min-height:0;position:relative}
+.map-view{position:absolute;inset:0;overflow:auto;cursor:grab;-webkit-overflow-scrolling:touch}
+.map-view.drag{cursor:grabbing;user-select:none}
+.map-view svg{display:block;margin:0 auto}
+.map-view .node{cursor:pointer}
+.map-view .node:hover rect.box{stroke-width:2.5}
+.map-zoom{position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;gap:4px;z-index:2}
+.map-zoom button{width:34px;height:34px;border-radius:9px;background:#fff;border:1px solid var(--line);font-size:16px}
+.map-zoom button:hover{border-color:var(--ink)}
+.notes-view{position:absolute;inset:0;overflow-y:auto;display:none;padding:28px 16px 60px}
+.map-body.notes .notes-view{display:block}
+.map-body.notes .map-view,.map-body.notes .map-zoom{display:none}
+.notes-paper{max-width:780px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:40px 48px}
+.notes-paper h1{font-size:26px;margin:0 0 6px}
+.notes-meta{color:var(--faint);font-size:13px;margin-bottom:24px}
+.notes-toc{background:#f7f5f0;border-radius:12px;padding:14px 18px;margin-bottom:28px;font-size:14px}
+.notes-toc b{display:block;margin-bottom:4px}
+.notes-toc ul{margin:0;padding-left:1.3em}
+.notes-toc a{color:var(--accent);text-decoration:none}
+.notes-sec{margin:28px 0 0;padding-top:4px}
+.notes-sec>h2,.notes-sec>h3,.notes-sec>h4,.notes-sec>h5,.notes-sec>h6{margin:0 0 4px;color:var(--ink)}
+.notes-sec>h2{font-size:20px;border-bottom:2px solid var(--accent-soft);padding-bottom:6px}
+.notes-path{font-size:12px;color:var(--faint);margin-bottom:8px}
+.notes-q{font-weight:600;margin:14px 0 6px;color:var(--accent)}
+.notes-src{border-left:3px solid var(--line);padding:4px 12px;color:var(--muted);font-size:13px;margin:6px 0 10px}
+.notes-src b{color:var(--ink);background:linear-gradient(transparent 58%,var(--hl) 58%)}
+@media (max-width:700px){
+  .map-head h2{max-width:60vw}
+  .map-actions{margin-left:0;width:100%}
+  .map-btn .label{display:none}
+  .notes-paper{padding:22px 18px;border-radius:12px}
+  .notes-view{padding:12px 8px 40px}
+}
+@media print{
+  html,body{height:auto!important;overflow:visible!important;background:#fff!important}
+  body.print-notes>*:not(#mapOverlay){display:none!important}
+  body.print-notes #mapOverlay{position:static;display:block!important;background:#fff}
+  body.print-notes .map-head,body.print-notes .map-view,body.print-notes .map-zoom{display:none!important}
+  body.print-notes .map-body,body.print-notes .notes-view{position:static;display:block!important;overflow:visible;padding:0}
+  body.print-notes .notes-paper{border:none;padding:0;max-width:none}
+  .notes-sec{break-inside:auto}
+  .notes-sec>h2,.notes-sec>h3,.notes-sec>h4{break-after:avoid}
+}
+
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:8px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:all .3s var(--ease);z-index:2000;max-width:80vw}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
@@ -315,6 +370,7 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
     <header id="topbar">
       <button class="icon-btn" id="sbOpen" title="展开侧栏">☰</button>
       <div id="crumbs"></div>
+      <button class="map-btn" id="mapBtn" title="学习地图：思维导图 / 学习笔记 / 导出">🗺<span class="label">学习地图</span></button>
       <div class="nav-btns">
         <button class="icon-btn" id="navPrev" title="上一层 (Alt+←)">‹</button>
         <button class="icon-btn" id="navNext" title="下一层 (Alt+→)">›</button>
@@ -332,6 +388,24 @@ dialog::backdrop{background:rgba(25,30,28,.35);backdrop-filter:blur(2px)}
   <div class="ref-foot">链接来自维基百科、OpenAlex 学术库的实时检索和常用搜索入口，不是 AI 编出来的；点击会在新标签页打开。</div>
 </div>
 <div id="toast"></div>
+
+<div id="mapOverlay">
+  <div class="map-head">
+    <h2 id="mapTitle"></h2>
+    <div class="map-tabs"><button data-tab="map" class="on">思维导图</button><button data-tab="notes">学习笔记</button></div>
+    <div class="map-actions">
+      <button class="btn small" id="exPng" title="把思维导图存成图片">⬇ 导图图片</button>
+      <button class="btn small" id="exMd" title="Markdown 笔记：可导入 Obsidian / Notion / XMind">⬇ Markdown</button>
+      <button class="btn small" id="exPdf" title="打印，或在打印窗口里选「存储为 PDF」">🖨 打印 / PDF</button>
+      <button class="icon-btn" id="mapClose" title="关闭 (Esc)">×</button>
+    </div>
+  </div>
+  <div class="map-body" id="mapBody">
+    <div class="map-view" id="mapView"></div>
+    <div class="map-zoom"><button id="zIn" title="放大">＋</button><button id="zOut" title="缩小">－</button><button id="zFit" title="适应屏幕">⤢</button></div>
+    <div class="notes-view" id="notesView"></div>
+  </div>
+</div>
 
 <dialog id="settingsDlg">
   <form class="dlg" onsubmit="return false">
@@ -1413,6 +1487,229 @@ $('#dClear').onclick = () => {
   store.workspaces = []; store.currentId = null;
   newWorkspace(); resetStage(); renderStage({instant:true}); dlg.close(); toast('已清空');
 };
+
+/* ---------------- 学习地图：思维导图 + 学习笔记 + 导出 ---------------- */
+const mapOverlay = $('#mapOverlay'), mapView = $('#mapView'), notesView = $('#notesView');
+let mapZoom = 1, mapSize = {w:0, h:0};
+const DEPTH_COLORS = ['#2d6a5a', '#3b7ea6', '#b0723a', '#8a5aa8', '#b5452f', '#5a7d2d'];
+const safeName = s => (s || '学习').replace(/[\\/:*?"<>|\n\r]/g, '').trim().slice(0, 40) || '学习';
+
+function plainText(src){
+  return (src || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\$\$([\s\S]+?)\$\$/g, '[公式]').replace(/\\\[([\s\S]+?)\\\]/g, '[公式]')
+    .replace(/\\\(([\s\S]+?)\\\)/g, '$1').replace(/\$([^$\n]+)\$/g, '$1')
+    .replace(/`([^`]+)`/g, '$1').replace(/\*\*|__|\*|~~/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+}
+/* one-line summary of an explanation, no extra AI call */
+function summarize(src, term){
+  const lines = plainText(src).split('\n').map(l => l.replace(/^\s*(#{1,6}|>|[-+]|\d+[.、)])\s*/, '').trim())
+    .filter(l => l && !/^[（(].*[）)]$/.test(l) && l.length > 4);
+  let t = lines[0] || '';
+  if (term && t.startsWith(term)) t = t.slice(term.length).replace(/^[\s，,：:是（(）)]*/, '');
+  t = t.replace(/^.{0,14}?(一句话|大白话|简单来说|简单说|通俗地说|通俗说|说白了)[^：:，。]{0,8}[：:]\s*/, '')
+       .replace(/^[^：:，。]{1,10}[：:]\s*/, '');           // drop labels like「一句话说清楚：」
+  const cut = t.search(/[。！？!?]/);
+  if (cut > 8 && cut < 70) t = t.slice(0, cut + 1);
+  return t.length > 70 ? t.slice(0, 68) + '…' : t;
+}
+function buildTree(w){
+  const mk = (t, depth) => {
+    const ans = t.messages.find(m => m.role === 'assistant' && !m.error && m.content);
+    return {id:t.id, depth, t,
+      title: depth === 0 ? (rootTopic(w) || w.title) : t.term,
+      summary: depth === 0 ? '' : summarize(ans?.content || '', t.term),
+      children: t.children.map(c => w.threads[c]).filter(Boolean).map(c => mk(c, depth + 1))};
+  };
+  return mk(w.threads[w.rootId], 0);
+}
+
+const measureCtx = document.createElement('canvas').getContext('2d');
+const FONT = '-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif';
+function wrapText(text, px, weight, maxW, maxLines){
+  measureCtx.font = `${weight} ${px}px ${FONT}`;
+  const out = []; let line = '';
+  for (const ch of text){
+    if (measureCtx.measureText(line + ch).width > maxW){
+      out.push(line); line = ch;
+      if (out.length === maxLines){ break; }
+    } else line += ch;
+  }
+  if (out.length < maxLines && line) out.push(line);
+  else if (out.length === maxLines && (line || text.length > out.join('').length)){
+    let last = out[maxLines - 1];
+    while (last && measureCtx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+    out[maxLines - 1] = last + '…';
+  }
+  return out;
+}
+
+function mapSvg(w){
+  const tree = buildTree(w);
+  const RW = 250, NW = 230, GX = 70, GY = 16, PAD = 36;
+  // node heights from wrapped text
+  const prep = n => {
+    if (n.depth === 0){ n.lines = wrapText(n.title, 16, 700, RW - 32, 3); n.h = 42 + n.lines.length * 22; }
+    else { n.tl = wrapText(n.title, 14.5, 700, NW - 30, 1); n.sl = n.summary ? wrapText(n.summary, 12, 400, NW - 30, 2) : []; n.h = 40 + n.sl.length * 17; }
+    n.w = n.depth === 0 ? RW : NW;
+    n.children.forEach(prep);
+  };
+  prep(tree);
+  let cursor = PAD;
+  const place = n => {
+    n.x = PAD + (n.depth === 0 ? 0 : RW + GX + (n.depth - 1) * (NW + GX));
+    if (!n.children.length){ n.y = cursor; cursor += n.h + GY; }
+    else {
+      n.children.forEach(place);
+      const a = n.children[0], b = n.children[n.children.length - 1];
+      n.y = Math.max(PAD, (a.y + a.h / 2 + b.y + b.h / 2) / 2 - n.h / 2);
+      if (n.y + n.h + GY > cursor) cursor = n.y + n.h + GY;
+    }
+  };
+  place(tree);
+  let maxX = 0, maxY = 0, count = 0;
+  const all = []; const walk = n => { all.push(n); count++; maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h); n.children.forEach(walk); }; walk(tree);
+  const W = maxX + PAD, H = Math.max(maxY + PAD, 200);
+  let edges = '', nodes = '';
+  all.forEach(n => n.children.forEach(c => {
+    const x1 = n.x + n.w, y1 = n.y + n.h / 2, x2 = c.x, y2 = c.y + c.h / 2, mx = (x1 + x2) / 2;
+    edges += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${DEPTH_COLORS[c.depth % DEPTH_COLORS.length]}" stroke-opacity=".55" stroke-width="2"/>`;
+  }));
+  all.forEach(n => {
+    const col = DEPTH_COLORS[n.depth % DEPTH_COLORS.length];
+    if (n.depth === 0){
+      nodes += `<g class="node" data-id="${n.id}"><rect class="box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="14" fill="${col}" stroke="${col}"/>`
+        + n.lines.map((l, i) => `<text x="${n.x + 16}" y="${n.y + 30 + i * 22}" font-size="16" font-weight="700" fill="#fff">${esc(l)}</text>`).join('')
+        + `<text x="${n.x + 16}" y="${n.y + n.h - 14}" font-size="11.5" fill="#fff" fill-opacity=".75">主线 · ${count - 1} 个概念</text></g>`;
+    } else {
+      nodes += `<g class="node" data-id="${n.id}"><rect class="box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="12" fill="#fff" stroke="${col}" stroke-opacity=".7" stroke-width="1.5"/>`
+        + `<rect x="${n.x}" y="${n.y + 10}" width="4" height="${n.h - 20}" rx="2" fill="${col}"/>`
+        + `<text x="${n.x + 16}" y="${n.y + 25}" font-size="14.5" font-weight="700" fill="#1e2226">${esc(n.tl[0] || '')}</text>`
+        + n.sl.map((l, i) => `<text x="${n.x + 16}" y="${n.y + 46 + i * 17}" font-size="12" fill="#6c7077">${esc(l)}</text>`).join('')
+        + `</g>`;
+    }
+  });
+  mapSize = {w:W, h:H};
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family='${FONT}'>${edges}${nodes}</svg>`;
+}
+function applyZoom(){
+  const svg = mapView.querySelector('svg'); if (!svg) return;
+  svg.setAttribute('width', mapSize.w * mapZoom); svg.setAttribute('height', mapSize.h * mapZoom);
+}
+function fitZoom(){
+  const z = Math.min((mapView.clientWidth - 20) / mapSize.w, (mapView.clientHeight - 20) / mapSize.h, 1);
+  mapZoom = Math.max(.3, z); applyZoom();
+}
+
+function notesHtml(w){
+  const root = w.threads[w.rootId], tree = buildTree(w);
+  const flat = []; const walk = (n, path) => { if (n.depth) flat.push({n, path}); n.children.forEach(c => walk(c, n.depth ? [...path, n.title] : path)); }; walk(tree, []);
+  const toc = n => n.children.length ? `<ul>${n.children.map(c => `<li><a href="#note-${c.id}">${esc(c.title)}</a>${toc(c)}</li>`).join('')}</ul>` : '';
+  const conv = (t, skipFirst) => t.messages.filter(m => !m.hidden && !m.error && m.content).map(m =>
+    m.role === 'user' ? `<div class="notes-q">问：${esc(m.content)}</div>` : `<div class="md">${renderMd(m.content)}</div>`).join('');
+  const d = new Date(w.updatedAt || Date.now());
+  let h = `<div class="notes-paper"><h1>${esc(w.title)}</h1>
+    <div class="notes-meta">层层 · 学习笔记 · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${flat.length} 个概念</div>`;
+  if (flat.length) h += `<div class="notes-toc"><b>概念地图</b>${toc(tree)}</div>`;
+  h += `<div class="notes-sec"><h2>主线</h2>${conv(root)}</div>`;
+  flat.forEach(({n, path}) => {
+    const lv = Math.min(n.depth + 2, 6), t = n.t;
+    h += `<div class="notes-sec" id="note-${n.id}"><h${lv}>${esc(n.title)}</h${lv}>
+      <div class="notes-path">主线 › ${[...path, n.title].map(esc).join(' › ')}</div>
+      ${t.context ? `<div class="notes-src">${srcHtml(t).replace('<span class="src-label">原文</span>', '原文：')}</div>` : ''}
+      ${conv(t)}</div>`;
+  });
+  return h + '</div>';
+}
+function notesMarkdown(w){
+  const root = w.threads[w.rootId], tree = buildTree(w);
+  const conv = t => t.messages.filter(m => !m.hidden && !m.error && m.content)
+    .map(m => m.role === 'user' ? `**问：** ${m.content}` : m.content.replace(/^#{1,6}\s+(.+)$/gm, '**$1**')).join('\n\n');
+  let md = `# ${w.title}\n\n> 层层 · 学习笔记 · ${new Date(w.updatedAt || Date.now()).toLocaleDateString('zh-CN')}\n\n## 主线\n\n${conv(root)}\n\n`;
+  const walk = (n, path) => n.children.forEach(c => {
+    const lv = '#'.repeat(Math.min(c.depth + 2, 6));
+    md += `${lv} ${c.title}\n\n*主线 › ${[...path, c.title].join(' › ')}*\n\n`;
+    if (c.t.context) md += `> 原文：${c.t.context.replace(/\s+/g, ' ')}\n\n`;
+    md += conv(c.t) + '\n\n';
+    walk(c, [...path, c.title]);
+  });
+  walk(tree, []);
+  return md.replace(/\n{3,}/g, '\n\n');
+}
+
+function openMap(){
+  const w = ws(); if (!w) return;
+  if (!w.threads[w.rootId].messages.length){ toast('先在主线里问一个问题吧'); return; }
+  hidePop();
+  $('#mapTitle').textContent = '🗺 ' + w.title;
+  mapView.innerHTML = mapSvg(w);
+  notesView.innerHTML = notesHtml(w);
+  mapOverlay.classList.add('show');
+  requestAnimationFrame(fitZoom);
+}
+function closeMap(){ mapOverlay.classList.remove('show'); }
+function setMapTab(tab){
+  mapOverlay.querySelectorAll('.map-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#mapBody').classList.toggle('notes', tab === 'notes');
+}
+function download(name, blob){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('#mapBtn').onclick = openMap;
+$('#mapClose').onclick = closeMap;
+mapOverlay.querySelectorAll('.map-tabs button').forEach(b => b.onclick = () => setMapTab(b.dataset.tab));
+$('#zIn').onclick = () => { mapZoom = Math.min(2.5, mapZoom * 1.2); applyZoom(); };
+$('#zOut').onclick = () => { mapZoom = Math.max(.25, mapZoom / 1.2); applyZoom(); };
+$('#zFit').onclick = fitZoom;
+mapView.addEventListener('click', e => {
+  if (mapView.dataset.moved === '1') return;
+  const g = e.target.closest('.node'); if (!g) return;
+  const w = ws(), t = w.threads[g.dataset.id]; closeMap();
+  if (!t || !t.parentId) setFocus(0); else openChild(t.id);
+});
+/* drag to pan (mouse); touch uses native scrolling */
+let pan = null;
+mapView.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'mouse' || e.button !== 0) return;
+  pan = {x:e.clientX, y:e.clientY, sl:mapView.scrollLeft, st:mapView.scrollTop}; mapView.dataset.moved = '0';
+});
+addEventListener('pointermove', e => {
+  if (!pan) return;
+  const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+  if (Math.abs(dx) + Math.abs(dy) > 4){ mapView.dataset.moved = '1'; mapView.classList.add('drag'); }
+  mapView.scrollLeft = pan.sl - dx; mapView.scrollTop = pan.st - dy;
+});
+addEventListener('pointerup', () => { if (pan){ pan = null; mapView.classList.remove('drag'); setTimeout(() => mapView.dataset.moved = '0', 0); } });
+mapView.addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault(); mapZoom = Math.max(.25, Math.min(2.5, mapZoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); applyZoom();
+}, {passive:false});
+
+$('#exMd').onclick = () => {
+  const w = ws(); download(`${safeName(w.title)}-学习笔记.md`, new Blob([notesMarkdown(w)], {type:'text/markdown;charset=utf-8'}));
+  toast('已导出 Markdown，可导入 Obsidian / Notion / XMind');
+};
+$('#exPng').onclick = () => {
+  const w = ws(), svgText = mapSvg(w), scale = 2;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = mapSize.w * scale; c.height = mapSize.h * scale;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#f7f5f0'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(b => { if (b){ download(`${safeName(w.title)}-学习地图.png`, b); toast('导图图片已导出'); } else toast('导出失败'); }, 'image/png');
+  };
+  img.onerror = () => toast('导出图片失败，可以截图保存');
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
+};
+$('#exPdf').onclick = () => {
+  setMapTab('notes');
+  document.body.classList.add('print-notes');
+  setTimeout(() => window.print(), 60);
+};
+addEventListener('afterprint', () => document.body.classList.remove('print-notes'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && mapOverlay.classList.contains('show')) closeMap(); });
 
 /* ---------------- misc ---------------- */
 let toastTimer;
